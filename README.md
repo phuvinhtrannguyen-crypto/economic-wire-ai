@@ -48,7 +48,7 @@ Thực hiện đầy đủ theo [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md):
 2. **Tạo Admin Dashboard:** Làm theo [`scripts/setup_admin.md`](scripts/setup_admin.md) (tắt public signup, tạo user trong Supabase Auth, thêm vào `public.admin_users`).
 3. **Điền GitHub Secrets & Variables** (*Settings -> Secrets and variables -> Actions*):
    - **Secrets (bắt buộc bảo mật):** `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
-   - **Variables:** `GEMINI_MODEL` (vd `gemini-2.5-flash`), `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_BASE_PATH` (tùy chọn, mặc định `/<ten-repo>/`), `DASHBOARD_URL`, `TELEGRAM_ENABLED` (`false` khi mới dựng), `TIMEZONE` (`Asia/Ho_Chi_Minh`), `DEFAULT_POST_LANGUAGE` (`en`).
+   - **Variables:** `GEMINI_MODEL` (vd `gemini-3.5-flash-lite`), `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_BASE_PATH` (tùy chọn, mặc định `/<ten-repo>/`), `DASHBOARD_URL`, `TELEGRAM_ENABLED` (`false` khi mới dựng), `TIMEZONE` (`Asia/Ho_Chi_Minh`), `DEFAULT_POST_LANGUAGE` (`en`).
 4. **Bật GitHub Pages:** *Settings -> Pages -> Source: GitHub Actions*, sau đó chạy workflow **Deploy Dashboard** (`deploy_dashboard.yml`).
 5. **Chạy thử & Bootstrap:** Vào *Actions -> Hourly News Bot -> Run workflow*:
    - Chạy thử `dry_run: true`, `with_ai: false` để xem artifact preview `dry_run_output/`.

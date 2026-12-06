@@ -38,7 +38,7 @@ Thực hiện theo đúng hướng dẫn trong [`scripts/setup_admin.md`](../scr
    - Copy **Project URL** -> dùng cho `SUPABASE_URL` và `VITE_SUPABASE_URL`.
    - Copy **`anon` `public` key** -> dùng cho `VITE_SUPABASE_ANON_KEY`.
    - Copy **`service_role` `secret` key** -> dùng cho `SUPABASE_SERVICE_ROLE_KEY`. *(Tuyệt đối không đưa key này vào bất kỳ biến `VITE_*` nào).*
-2. **Lấy Gemini API Key:** Mở [Google AI Studio](https://aistudio.google.com/apikey) -> **Create API key** -> lưu vào `GEMINI_API_KEY`. Chọn model đã xác minh trên tài khoản của bạn (ví dụ `gemini-2.5-flash`) cho biến `GEMINI_MODEL`.
+2. **Lấy Gemini API Key:** Mở [Google AI Studio](https://aistudio.google.com/apikey) -> **Create API key** -> lưu vào `GEMINI_API_KEY`. Chọn model đã xác minh trên tài khoản của bạn (ví dụ `gemini-3.5-flash-lite`) cho biến `GEMINI_MODEL`.
 3. **Tạo Telegram Bot (nếu dùng thông báo):**
    - Nhắn `/newbot` cho `@BotFather` trên Telegram để lấy `TELEGRAM_BOT_TOKEN`.
    - Thêm bot vào kênh/nhóm nhận tin (cấp quyền gửi tin nhắn & ảnh nếu là Channel) rồi lấy `TELEGRAM_CHAT_ID` (dạng `-100...` cho group/channel hoặc số dương cho chat cá nhân).
@@ -63,7 +63,7 @@ Trên trình duyệt (hoặc app GitHub mobile ở chế độ web), mở reposi
 
 | Tên Variable | Giá trị khuyến nghị | Ghi chú |
 |---|---|---|
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Model ID Gemini hợp lệ (không hardcode trong code) |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model ID Gemini hợp lệ (không hardcode trong code) |
 | `VITE_SUPABASE_URL` | `https://<project-ref>.supabase.co` | URL công khai cho Dashboard SPA |
 | `VITE_SUPABASE_ANON_KEY` | Khóa `anon public` của Supabase | An toàn trên frontend nhờ RLS `public.is_admin()` |
 | `VITE_BASE_PATH` | `/<ten-repo>/` | Để trống workflow tự lấy `/<ten-repo>/`; đặt `/` nếu dùng custom domain |
