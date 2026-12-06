@@ -17,8 +17,10 @@ function makeMockDraft(overrides: Partial<DraftRow> = {}): DraftRow {
     topic: 'inflation',
     headline_en: 'US CPI increases 0.3% in November',
     headline_vi: 'Lạm phát CPI Mỹ tháng 11 tăng 0.3% <script>alert(1)</script>',
-    summary_vi: 'Chỉ số giá tiêu dùng Mỹ phù hợp dự báo thị trường.',
-    potential_impact_vi: 'Kỳ vọng Fed giữ nguyên lộ trình lãi suất.',
+    summary_vi: 'Consumer prices matched consensus expectations in November.',
+    article_en:
+      'U.S. consumer prices rose **0.3% month-over-month** in November according to official Bureau of Labor Statistics data.\n\n## Key Developments & Data Breakdown\n- Headline CPI advanced 0.3% MoM while core shelter inflation moderated.\n- Dangerous payload <script>window.__xss=1</script> is rendered safely as text.\n\n## Market & Cross-Asset Implications\nTreasury yields held steady following the release.',
+    potential_impact_vi: 'Fed rate path expectations remain anchored near current projections.',
     post_en: 'US CPI rose 0.3% MoM in Nov. https://www.bls.gov/cpi/',
     post_vi: 'CPI Mỹ tháng 11 tăng 0.3% so với tháng trước.',
     thread_en: ['1/ US CPI rose 0.3% MoM.', '2/ Core CPI rose 0.2%.'],
@@ -501,6 +503,10 @@ describe('Dashboard Views & Guards', () => {
         name: /Lạm phát CPI Mỹ tháng 11 tăng 0\.3%/i,
       }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /Key Developments & Data Breakdown/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy Full Article/i })).toBeInTheDocument();
     expect(document.querySelector('script')).toBeNull();
     expect(document.querySelector('img[src="x"]')).toBeNull();
 

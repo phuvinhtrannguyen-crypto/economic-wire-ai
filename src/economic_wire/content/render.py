@@ -1,4 +1,4 @@
-"""Pillow PNG card renderer (`1200 x 675`) with zero-overflow Vietnamese typography."""
+"""Magazine-grade Pillow PNG cover renderer (`1200 x 675`) with atmospheric lighting."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import math
 import unicodedata
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from pydantic import BaseModel, Field, field_validator
 
 from economic_wire.content.templates import (
@@ -23,6 +23,7 @@ from economic_wire.models import (
     CardRenderResult,
     CardTemplate,
     PostLanguage,
+    Topic,
 )
 
 DEFAULT_FONTS_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
@@ -44,12 +45,30 @@ _GLYPH_FALLBACKS: dict[str, str] = {
     "≈": "~",
     "±": "+/-",
     "•": "•",
+    "·": "·",
+    "\u2014": "-",
+    "\u2013": "-",
     "…": "...",
     "\u200b": "",
     "\u200c": "",
     "\u200d": "",
     "\ufe0e": "",
     "\ufe0f": "",
+}
+
+# Topic-specific editorial glow pairs (primary_glow, secondary_glow)
+_TOPIC_AMBIENT: dict[Topic, tuple[RGB, RGB]] = {
+    Topic.MONETARY_POLICY: ((14, 165, 233), (99, 102, 241)),  # Sky Cyan + Indigo
+    Topic.INFLATION: ((245, 158, 11), (239, 68, 68)),  # Amber Gold + Crimson
+    Topic.JOBS: ((16, 185, 129), (14, 165, 233)),  # Emerald + Cyan
+    Topic.GDP: ((16, 185, 129), (56, 189, 248)),  # Emerald + Sky
+    Topic.FX: ((56, 189, 248), (129, 140, 248)),  # Cyan + Periwinkle
+    Topic.GOLD: ((251, 191, 36), (217, 119, 6)),  # Bullion Gold + Deep Amber
+    Topic.EQUITIES: ((34, 197, 94), (59, 130, 246)),  # Market Green + Royal Blue
+    Topic.CRYPTO: ((139, 92, 246), (6, 182, 212)),  # Electric Violet + Cyan
+    Topic.TRADE: ((56, 189, 248), (20, 184, 166)),  # Sky + Teal
+    Topic.CORPORATE: ((96, 165, 250), (148, 163, 184)),  # Steel Blue + Slate
+    Topic.OTHER: ((56, 189, 248), (99, 102, 241)),
 }
 
 
@@ -77,7 +96,7 @@ class VerifiedSeries(BaseModel):
 
 
 class _FontLoader:
-    """Cached Pillow TrueType loader backed by bundled OFL Vietnamese fonts."""
+    """Cached Pillow TrueType loader backed by bundled OFL fonts."""
 
     def __init__(self, fonts_dir: Path | None = None) -> None:
         self.fonts_dir = fonts_dir or DEFAULT_FONTS_DIR
@@ -176,7 +195,7 @@ def _wrap_text_to_box(
     max_width: int,
     max_height: int,
     max_lines: int,
-    line_spacing_ratio: float = 1.24,
+    line_spacing_ratio: float = 1.22,
 ) -> tuple[list[str], ImageFont.FreeTypeFont, int]:
     """Wrap text and shrink font size until it fits inside `(max_width, max_height)`."""
     for size in range(start_size, min_size - 1, -2):
@@ -214,7 +233,6 @@ def _wrap_text_to_box(
         if not overflowed_word and len(lines) <= max_lines and total_height <= max_height:
             return lines, font, line_height
 
-    # Minimum font size fallback: clamp lines and apply clean ellipsis on last allowed line.
     font = loader.get(weight, min_size)
     clean = _sanitize_text_for_font(text, font)
     line_height = max(14, round(min_size * line_spacing_ratio))
@@ -254,23 +272,99 @@ def _wrap_text_to_box(
     return lines, font, line_height
 
 
-def _draw_pill(
+def _render_magazine_backdrop(
+    width: int,
+    height: int,
+    topic: Topic,
+    template: CardTemplate,
+) -> Image.Image:
+    """Create a rich atmospheric dark-editorial canvas with blurred orbs & geometry."""
+    base = Image.new("RGBA", (width, height), (6, 10, 20, 255))
+    b_draw = ImageDraw.Draw(base)
+
+    # Smooth vertical dark gradient (#050913 -> #0B1426 -> #070C18)
+    for y in range(height):
+        t = y / max(1, height - 1)
+        mid_boost = math.sin(t * math.pi)
+        r = int(5 + 7 * mid_boost)
+        g = int(9 + 13 * mid_boost)
+        b = int(19 + 22 * mid_boost)
+        b_draw.line((0, y, width, y), fill=(r, g, b, 255))
+
+    primary_rgb, secondary_rgb = _TOPIC_AMBIENT.get(topic, _TOPIC_AMBIENT[Topic.OTHER])
+    if template == CardTemplate.BREAKING:
+        primary_rgb = (244, 63, 94)
+        secondary_rgb = (249, 115, 22)
+
+    # Ambient blurred glow layer
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    g_draw = ImageDraw.Draw(glow)
+    # Top-right focal nebula
+    g_draw.ellipse(
+        (int(width * 0.54), -int(height * 0.28), int(width * 1.12), int(height * 0.68)),
+        fill=(*primary_rgb, 78),
+    )
+    # Bottom-left counter glow
+    g_draw.ellipse(
+        (-int(width * 0.18), int(height * 0.45), int(width * 0.46), int(height * 1.22)),
+        fill=(*secondary_rgb, 52),
+    )
+    # Subtle center highlight
+    g_draw.ellipse(
+        (int(width * 0.25), int(height * 0.10), int(width * 0.78), int(height * 0.75)),
+        fill=(*primary_rgb, 24),
+    )
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=84))
+    base = Image.alpha_composite(base, glow)
+
+    # Crisp architectural dot-matrix & abstract editorial geometry (purely decorative, no axes)
+    geo = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    geo_draw = ImageDraw.Draw(geo)
+
+    step = 40
+    for gx in range(28, width - 20, step):
+        for gy in range(28, height - 20, step):
+            geo_draw.point((gx, gy), fill=(148, 163, 184, 24))
+
+    # Abstract topic motif on right side (concentric orbital arcs & diagonal light beams)
+    cx, cy = int(width * 0.84), int(height * 0.46)
+    for idx, radius in enumerate((95, 155, 220, 290)):
+        alpha = max(10, 34 - idx * 6)
+        geo_draw.ellipse(
+            (cx - radius, cy - radius, cx + radius, cy + radius),
+            outline=(*primary_rgb, alpha),
+            width=1 if idx % 2 else 2,
+        )
+
+    for offset in (-120, -40, 40, 120):
+        geo_draw.line(
+            (int(width * 0.60) + offset, 0, int(width * 0.96) + offset, height),
+            fill=(*secondary_rgb, 16),
+            width=1,
+        )
+
+    return Image.alpha_composite(base, geo)
+
+
+def _draw_pill_rgba(
     draw: ImageDraw.ImageDraw,
     x: int,
     y: int,
     text: str,
     font: ImageFont.FreeTypeFont,
     *,
-    bg: RGB,
+    bg: tuple[int, int, int, int],
     fg: RGB,
-    border: RGB | None = None,
-    pad_x: int = 16,
-    pad_y: int = 8,
-    max_width: int = 400,
+    border: tuple[int, int, int, int] | None = None,
+    dot_color: RGB | None = None,
+    pad_x: int = 14,
+    pad_y: int = 7,
+    max_width: int = 260,
 ) -> int:
-    fitted = _truncate_single_line(draw, text, font, max(40, max_width - 2 * pad_x))
+    dot_space = 14 if dot_color is not None else 0
+    fitted = _truncate_single_line(draw, text, font, max(40, max_width - 2 * pad_x - dot_space))
     tw, th = _text_size(draw, fitted, font)
-    box_w = tw + 2 * pad_x
+    box_w = tw + 2 * pad_x + dot_space
     box_h = th + 2 * pad_y
     draw.rounded_rectangle(
         (x, y, x + box_w, y + box_h),
@@ -279,39 +373,43 @@ def _draw_pill(
         outline=border,
         width=1 if border else 0,
     )
-    # Use anchor-free centering with bbox offset correction
-    left, top, right, bottom = draw.textbbox((0, 0), fitted, font=font)
-    text_x = x + (box_w - (right - left)) // 2 - left
+    if dot_color is not None:
+        dy = y + box_h // 2
+        dx = x + pad_x + 3
+        draw.ellipse((dx - 4, dy - 4, dx + 4, dy + 4), fill=(*dot_color, 255))
+
+    left, top, _right, bottom = draw.textbbox((0, 0), fitted, font=font)
+    text_x = x + pad_x + dot_space - left
     text_y = y + (box_h - (bottom - top)) // 2 - top
-    draw.text((text_x, text_y), fitted, font=font, fill=fg)
+    draw.text((text_x, text_y), fitted, font=font, fill=(*fg, 255))
     return box_w
 
 
-def _draw_brand_mark(
+def _draw_brand_emblem(
     draw: ImageDraw.ImageDraw,
     x: int,
     y: int,
     size: int,
     accent: RGB,
 ) -> None:
-    """Draw a clean geometric wire-pulse emblem (no external or media logos)."""
+    """Draw a sleek magazine masthead emblem."""
     draw.rounded_rectangle(
         (x, y, x + size, y + size),
-        radius=8,
-        fill=Palette.SURFACE_ELEVATED,
-        outline=accent,
+        radius=10,
+        fill=(accent[0], accent[1], accent[2], 36),
+        outline=(*accent, 210),
         width=2,
     )
     mid_y = y + size // 2
     pts = [
-        (x + int(size * 0.16), mid_y + 2),
-        (x + int(size * 0.34), mid_y + 2),
-        (x + int(size * 0.45), y + int(size * 0.24)),
-        (x + int(size * 0.57), y + int(size * 0.74)),
-        (x + int(size * 0.69), mid_y - 2),
+        (x + int(size * 0.18), mid_y + 2),
+        (x + int(size * 0.35), mid_y + 2),
+        (x + int(size * 0.46), y + int(size * 0.24)),
+        (x + int(size * 0.58), y + int(size * 0.76)),
+        (x + int(size * 0.70), mid_y - 2),
         (x + int(size * 0.84), mid_y - 2),
     ]
-    draw.line(pts, fill=accent, width=3, joint="curve")
+    draw.line(pts, fill=(*accent, 255), width=3, joint="curve")
 
 
 def _draw_delta_badge(
@@ -335,11 +433,11 @@ def _draw_delta_badge(
         inferred_pos = is_positive
 
     if inferred_pos is True:
-        bg, fg = Palette.GREEN_BG, Palette.GREEN
+        bg, fg = (16, 68, 46, 210), Palette.GREEN
     elif inferred_pos is False:
-        bg, fg = Palette.URGENT_BG, Palette.RED
+        bg, fg = (68, 20, 30, 210), Palette.RED
     else:
-        bg, fg = Palette.SURFACE_ELEVATED, Palette.TEXT_SECONDARY
+        bg, fg = (30, 41, 59, 210), Palette.TEXT_SECONDARY
 
     clean_delta = _sanitize_text_for_font(stripped.lstrip("↑↓▲▼ "), font)
     fitted = _truncate_single_line(draw, clean_delta, font, max(40, max_width - 42))
@@ -347,18 +445,24 @@ def _draw_delta_badge(
     arrow_space = 18 if inferred_pos is not None else 0
     box_w = min(max_width, tw + 28 + arrow_space)
     box_h = th + 16
-    draw.rounded_rectangle((x, y, x + box_w, y + box_h), radius=10, fill=bg, outline=fg, width=1)
+    draw.rounded_rectangle(
+        (x, y, x + box_w, y + box_h),
+        radius=10,
+        fill=bg,
+        outline=(*fg, 190),
+        width=1,
+    )
 
     text_start_x = x + 14
     if inferred_pos is True:
         cx = x + 18
         cy = y + box_h // 2
-        draw.polygon([(cx, cy - 5), (cx - 5, cy + 4), (cx + 5, cy + 4)], fill=fg)
+        draw.polygon([(cx, cy - 5), (cx - 5, cy + 4), (cx + 5, cy + 4)], fill=(*fg, 255))
         text_start_x = x + 30
     elif inferred_pos is False:
         cx = x + 18
         cy = y + box_h // 2
-        draw.polygon([(cx, cy + 5), (cx - 5, cy - 4), (cx + 5, cy - 4)], fill=fg)
+        draw.polygon([(cx, cy + 5), (cx - 5, cy - 4), (cx + 5, cy - 4)], fill=(*fg, 255))
         text_start_x = x + 30
 
     left, top, _, bottom = draw.textbbox((0, 0), fitted, font=font)
@@ -366,7 +470,7 @@ def _draw_delta_badge(
         (text_start_x - left, y + (box_h - (bottom - top)) // 2 - top),
         fitted,
         font=font,
-        fill=fg,
+        fill=(*fg, 255),
     )
 
 
@@ -377,41 +481,50 @@ def _draw_verified_series_chart(
     loader: _FontLoader,
     accent: RGB,
 ) -> None:
-    """Render a minimal, honest bar chart ONLY from verified series data."""
+    """Render an honest bar chart ONLY when verified series data is explicitly supplied."""
     x0, y0, x1, y1 = box
     draw.rounded_rectangle(
         box,
-        radius=12,
-        fill=Palette.BG,
-        outline=Palette.BORDER,
+        radius=14,
+        fill=(8, 13, 25, 220),
+        outline=(*Palette.BORDER, 200),
         width=1,
     )
-    title_font = loader.get("semibold", 15)
-    axis_font = loader.get("regular", 13)
+    title_font = loader.get("semibold", 14)
+    axis_font = loader.get("regular", 12)
 
     title_str = _truncate_single_line(
         draw, f"{series.title} ({series.unit})", title_font, x1 - x0 - 28
     )
-    draw.text((x0 + 14, y0 + 10), title_str, font=title_font, fill=Palette.TEXT_SECONDARY)
+    draw.text((x0 + 14, y0 + 10), title_str, font=title_font, fill=(*Palette.TEXT_SECONDARY, 255))
 
     values = [p.value for p in series.points]
     min_v = min(0.0, min(values))
     max_v = max(values)
     span = max(max_v - min_v, 1e-6)
 
-    chart_left = x0 + 62
-    chart_right = x1 - 18
-    chart_top = y0 + 40
-    chart_bottom = y1 - 44
+    chart_left = x0 + 58
+    chart_right = x1 - 16
+    chart_top = y0 + 38
+    chart_bottom = y1 - 40
 
-    # Gridlines & Y-axis min/max labels
-    draw.line((chart_left, chart_bottom, chart_right, chart_bottom), fill=Palette.BORDER, width=1)
-    draw.line((chart_left, chart_top, chart_right, chart_top), fill=Palette.BORDER_SUBTLE, width=1)
+    draw.line(
+        (chart_left, chart_bottom, chart_right, chart_bottom),
+        fill=(*Palette.BORDER, 220),
+        width=1,
+    )
+    draw.line(
+        (chart_left, chart_top, chart_right, chart_top),
+        fill=(*Palette.BORDER_SUBTLE, 180),
+        width=1,
+    )
 
-    max_lbl = _truncate_single_line(draw, f"{max_v:g}", axis_font, 48)
-    min_lbl = _truncate_single_line(draw, f"{min_v:g}", axis_font, 48)
-    draw.text((x0 + 10, chart_top - 6), max_lbl, font=axis_font, fill=Palette.TEXT_MUTED)
-    draw.text((x0 + 10, chart_bottom - 10), min_lbl, font=axis_font, fill=Palette.TEXT_MUTED)
+    max_lbl = _truncate_single_line(draw, f"{max_v:g}", axis_font, 44)
+    min_lbl = _truncate_single_line(draw, f"{min_v:g}", axis_font, 44)
+    draw.text((x0 + 10, chart_top - 6), max_lbl, font=axis_font, fill=(*Palette.TEXT_MUTED, 255))
+    draw.text(
+        (x0 + 10, chart_bottom - 10), min_lbl, font=axis_font, fill=(*Palette.TEXT_MUTED, 255)
+    )
 
     count = len(series.points)
     avail_w = max(40, chart_right - chart_left)
@@ -424,8 +537,9 @@ def _draw_verified_series_chart(
         bx0 = int(chart_left + idx * slot_w + (slot_w - bar_w) / 2)
         bx1 = bx0 + bar_w
         by0 = chart_bottom - bar_h
-        fill_color = accent if idx == count - 1 else Palette.CYAN_DIM
-        outline_color = accent if idx == count - 1 else Palette.BORDER
+        is_last = idx == count - 1
+        fill_color = (*accent, 235) if is_last else (accent[0], accent[1], accent[2], 95)
+        outline_color = (*accent, 255) if is_last else (*Palette.BORDER, 180)
         draw.rounded_rectangle(
             (bx0, by0, bx1, chart_bottom),
             radius=4,
@@ -437,22 +551,24 @@ def _draw_verified_series_chart(
             lbl = _truncate_single_line(draw, pt.label, axis_font, max(28, int(slot_w + 10)))
             lw, _ = _text_size(draw, lbl, axis_font)
             lx = max(x0 + 8, min(x1 - lw - 8, int(bx0 + bar_w / 2 - lw / 2)))
-            draw.text((lx, chart_bottom + 6), lbl, font=axis_font, fill=Palette.TEXT_MUTED)
+            draw.text(
+                (lx, chart_bottom + 6), lbl, font=axis_font, fill=(*Palette.TEXT_MUTED, 255)
+            )
 
-    src_lbl = _truncate_single_line(
-        draw, f"Source: {series.source}", axis_font, x1 - x0 - 28
-    )
-    draw.text((x0 + 14, y1 - 22), src_lbl, font=axis_font, fill=Palette.TEXT_MUTED)
+    src_lbl = _truncate_single_line(draw, f"Source: {series.source}", axis_font, x1 - x0 - 28)
+    draw.text((x0 + 14, y1 - 20), src_lbl, font=axis_font, fill=(*Palette.TEXT_MUTED, 255))
 
 
 def _build_alt_text(request: CardRenderRequest, theme: TemplateTheme) -> str:
-    """Generate rich bilingual/descriptive alt_text suitable for X accessibility."""
+    """Generate descriptive alt_text suitable for accessibility."""
     topic_label = get_topic_label(request.topic, request.language)
     badge_label, _, _ = get_verification_badge(request.verification_badge, request.language)
     parts: list[str] = [
         f"{request.brand_name} ({theme.badge_label_en} | {badge_label} | "
         f"{topic_label}): {request.headline.strip()}."
     ]
+    if request.subtitle.strip():
+        parts.append(request.subtitle.strip().rstrip(".") + ".")
     if request.metric_value:
         metric_desc = f"{request.metric_label}: {request.metric_value}".strip(": ")
         if request.metric_delta:
@@ -479,212 +595,141 @@ def render_card(
     fonts_dir: Path | None = None,
     verified_series: VerifiedSeries | None = None,
 ) -> CardRenderResult:
-    """Render a `1200 x 675` PNG editorial card without overflow or fabricated charts."""
+    """Render a `1200 x 675` magazine-grade cover PNG without overflow or fake charts."""
     theme = TEMPLATE_THEMES[request.template]
     loader = _FontLoader(fonts_dir)
-
     width, height = request.width, request.height
-    img = Image.new("RGB", (width, height), Palette.BG)
-    draw = ImageDraw.Draw(img)
 
-    margin = 44
+    primary_glow, secondary_glow = _TOPIC_AMBIENT.get(request.topic, _TOPIC_AMBIENT[Topic.OTHER])
+    accent = Palette.RED if request.template == CardTemplate.BREAKING else primary_glow
 
-    # Outer main card surface
-    card_box = (margin - 12, 24, width - margin + 12, height - 24)
+    # 1. Atmospheric backdrop + light orbs + geometric cover texture
+    canvas = _render_magazine_backdrop(width, height, request.topic, request.template)
+
+    # 2. Frosted dark-glass editorial frame
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    pad_outer_x = 34
+    pad_outer_y = 26
+    frame_box = (pad_outer_x, pad_outer_y, width - pad_outer_x, height - pad_outer_y)
+    frame_border = (
+        (*Palette.RED, 190)
+        if request.template == CardTemplate.BREAKING
+        else (148, 163, 184, 58)
+    )
     draw.rounded_rectangle(
-        card_box,
-        radius=20,
-        fill=Palette.SURFACE,
-        outline=theme.accent if request.template == CardTemplate.BREAKING else Palette.BORDER,
+        frame_box,
+        radius=24,
+        fill=(11, 18, 33, 198),
+        outline=frame_border,
         width=2 if request.template == CardTemplate.BREAKING else 1,
     )
 
-    # Top header strip
-    header_y = 44
-    header_h = 56
-    if request.template == CardTemplate.BREAKING:
-        draw.rounded_rectangle(
-            (card_box[0] + 2, card_box[1] + 2, card_box[2] - 2, header_y + header_h + 12),
-            radius=18,
-            fill=theme.header_tint,
-        )
-    # Left accent stripe for wire framing
+    # Glowing top accent bar clipped neatly inside top edge
+    bar_margin = pad_outer_x + 26
     draw.rounded_rectangle(
-        (card_box[0] + 10, card_box[1] + 20, card_box[0] + 16, card_box[3] - 20),
-        radius=3,
-        fill=theme.accent,
+        (bar_margin, pad_outer_y, bar_margin + 180, pad_outer_y + 4),
+        radius=2,
+        fill=(*accent, 255),
     )
 
-    # Brand mark + configurable brand text
-    content_x = margin + 14
-    _draw_brand_mark(draw, content_x, header_y + 6, 36, theme.accent)
-    brand_font = loader.get("bold", 22)
-    brand_clean = _truncate_single_line(draw, request.brand_name, brand_font, 360)
+    content_x = pad_outer_x + 40
+    body_right = width - pad_outer_x - 40
+    body_w = body_right - content_x
+
+    # 3. Magazine Masthead Header
+    header_y = pad_outer_y + 28
+    _draw_brand_emblem(draw, content_x, header_y, 40, accent)
+    brand_font = loader.get("bold", 21)
+    brand_str = _truncate_single_line(draw, request.brand_name.upper(), brand_font, 320)
     draw.text(
-        (content_x + 48, header_y + 11),
-        brand_clean,
+        (content_x + 52, header_y + 8),
+        brand_str,
         font=brand_font,
-        fill=Palette.TEXT_PRIMARY,
+        fill=(*Palette.TEXT_PRIMARY, 255),
     )
 
-    # Right-side header pills: Template badge + Topic + Verification status
-    pill_font = loader.get("semibold", 14)
-    tpl_label = (
+    pill_font = loader.get("semibold", 13)
+    topic_label = get_topic_label(request.topic, request.language)
+    ver_label, ver_bg, ver_fg = get_verification_badge(
+        request.verification_badge, request.language
+    )
+    meta_label = request.read_time_label.strip() or (
         theme.badge_label_vi
         if request.language == PostLanguage.VI
         else theme.badge_label_en
     )
-    topic_label = get_topic_label(request.topic, request.language)
-    ver_label, ver_bg, ver_fg = get_verification_badge(request.verification_badge, request.language)
 
-    pills: list[tuple[str, RGB, RGB, RGB | None]] = [
-        (tpl_label, theme.badge_bg, theme.badge_text, theme.accent),
-        (topic_label, Palette.SURFACE_ELEVATED, Palette.TEXT_SECONDARY, Palette.BORDER),
-        (ver_label, ver_bg, ver_fg, ver_fg),
+    pills: list[
+        tuple[str, tuple[int, int, int, int], RGB, tuple[int, int, int, int], RGB | None]
+    ] = [
+        (
+            topic_label,
+            (accent[0], accent[1], accent[2], 32),
+            accent,
+            (*accent, 145),
+            accent,
+        ),
+        (
+            meta_label,
+            (30, 41, 59, 190),
+            Palette.TEXT_SECONDARY,
+            (100, 116, 139, 95),
+            None,
+        ),
+        (
+            ver_label,
+            (*ver_bg, 210),
+            ver_fg,
+            (*ver_fg, 150),
+            ver_fg,
+        ),
     ]
-    pill_widths: list[int] = []
-    for label, _, _, _ in pills:
-        tw, _ = _text_size(draw, _truncate_single_line(draw, label, pill_font, 220), pill_font)
-        pill_widths.append(tw + 28)
 
-    cursor_x = width - margin - 6 - sum(pill_widths) - 10 * (len(pills) - 1)
-    cursor_x = max(content_x + 300, cursor_x)
-    for label, bg, fg, border in pills:
-        used_w = _draw_pill(
+    est_widths: list[int] = []
+    for lbl, _, _, _, dot in pills:
+        tw, _ = _text_size(draw, _truncate_single_line(draw, lbl, pill_font, 230), pill_font)
+        est_widths.append(tw + 28 + (14 if dot else 0))
+
+    cursor_x = max(content_x + 330, body_right - sum(est_widths) - 10 * (len(pills) - 1))
+    for lbl, p_bg, p_fg, p_border, p_dot in pills:
+        used = _draw_pill_rgba(
             draw,
             cursor_x,
-            header_y + 8,
-            label,
+            header_y + 4,
+            lbl,
             pill_font,
-            bg=bg,
-            fg=fg,
-            border=border,
+            bg=p_bg,
+            fg=p_fg,
+            border=p_border,
+            dot_color=p_dot,
             pad_x=14,
             pad_y=8,
-            max_width=230,
+            max_width=245,
         )
-        cursor_x += used_w + 10
+        cursor_x += used + 10
 
-    # Divider below header
-    divider_y = header_y + header_h + 14
-    draw.line((content_x, divider_y, width - margin - 6, divider_y), fill=Palette.BORDER, width=1)
+    divider_y = header_y + 56
+    draw.line(
+        (content_x, divider_y, body_right, divider_y),
+        fill=(148, 163, 184, 42),
+        width=1,
+    )
 
-    body_top = divider_y + 22
-    footer_y = height - 86
-    body_bottom = footer_y - 18
+    body_top = divider_y + 26
+    footer_y = height - pad_outer_y - 58
+    body_bottom = footer_y - 20
     body_h = body_bottom - body_top
-    body_right = width - margin - 6
-    body_w = body_right - content_x
 
-    # Render template-specific body layouts
-    if request.template == CardTemplate.MACRO_DATA:
-        # 2-column layout: Left headline + context bullets | Right large metric + delta + chart
-        right_panel_w = min(430, int(body_w * 0.40))
-        left_w = body_w - right_panel_w - 28
-        right_x = content_x + left_w + 28
-
-        # Headline in left column
+    # 4. Editorial Body Layouts
+    if request.template == CardTemplate.DAILY_RECAP:
         hl_lines, hl_font, hl_lh = _wrap_text_to_box(
             draw,
             request.headline,
             loader,
             weight="bold",
-            start_size=40,
-            min_size=24,
-            max_width=left_w,
-            max_height=int(body_h * 0.56),
-            max_lines=4,
-        )
-        cur_y = body_top
-        for line in hl_lines:
-            draw.text((content_x, cur_y), line, font=hl_font, fill=Palette.TEXT_PRIMARY)
-            cur_y += hl_lh
-
-        # Bullet points in remaining left column space
-        cur_y += 14
-        for bullet in request.bullet_points[:3]:
-            if cur_y + 28 > body_bottom:
-                break
-            b_lines, b_font, b_lh = _wrap_text_to_box(
-                draw,
-                f"• {bullet}",
-                loader,
-                weight="regular",
-                start_size=20,
-                min_size=16,
-                max_width=left_w,
-                max_height=body_bottom - cur_y,
-                max_lines=2,
-            )
-            for bl in b_lines:
-                if cur_y + b_lh > body_bottom:
-                    break
-                draw.text((content_x, cur_y), bl, font=b_font, fill=Palette.TEXT_SECONDARY)
-                cur_y += b_lh
-            cur_y += 6
-
-        # Right panel: Big metric box
-        draw.rounded_rectangle(
-            (right_x, body_top, body_right, body_bottom),
-            radius=16,
-            fill=Palette.SURFACE_ELEVATED,
-            outline=Palette.BORDER,
-            width=1,
-        )
-        m_pad = 24
-        m_inner_w = right_panel_w - 2 * m_pad
-        lbl_font = loader.get("semibold", 18)
-        m_label = _truncate_single_line(
-            draw, request.metric_label or "KEY INDICATOR", lbl_font, m_inner_w
-        )
-        draw.text((right_x + m_pad, body_top + 22), m_label, font=lbl_font, fill=Palette.TEXT_MUTED)
-
-        val_text = request.metric_value or "N/A"
-        val_lines, val_font, val_lh = _wrap_text_to_box(
-            draw,
-            val_text,
-            loader,
-            weight="bold",
-            start_size=68,
-            min_size=34,
-            max_width=m_inner_w,
-            max_height=110,
-            max_lines=2,
-        )
-        val_y = body_top + 58
-        for vl in val_lines:
-            draw.text((right_x + m_pad, val_y), vl, font=val_font, fill=Palette.CYAN)
-            val_y += val_lh
-
-        if request.metric_delta:
-            delta_font = loader.get("semibold", 20)
-            _draw_delta_badge(
-                draw,
-                right_x + m_pad,
-                min(body_bottom - 54, val_y + 10),
-                request.metric_delta,
-                request.metric_is_positive,
-                delta_font,
-                m_inner_w,
-            )
-
-        chart_top = val_y + (64 if request.metric_delta else 16)
-        if verified_series is not None and body_bottom - chart_top >= 150:
-            _draw_verified_series_chart(
-                draw,
-                (right_x + 16, chart_top, body_right - 16, body_bottom - 16),
-                verified_series,
-                loader,
-                theme.accent,
-            )
-
-    elif request.template == CardTemplate.DAILY_RECAP:
-        hl_lines, hl_font, hl_lh = _wrap_text_to_box(
-            draw,
-            request.headline,
-            loader,
-            weight="bold",
-            start_size=36,
+            start_size=38,
             min_size=24,
             max_width=body_w,
             max_height=96,
@@ -692,16 +737,16 @@ def render_card(
         )
         cur_y = body_top
         for line in hl_lines:
-            draw.text((content_x, cur_y), line, font=hl_font, fill=Palette.TEXT_PRIMARY)
+            draw.text((content_x, cur_y), line, font=hl_font, fill=(*Palette.TEXT_PRIMARY, 255))
             cur_y += hl_lh
 
         cur_y += 14
-        items = [b for b in request.bullet_points if b.strip()][:5]
+        items = [b.strip() for b in request.bullet_points if b.strip()][:5]
         if items:
             slot_gap = 10
             avail_h = max(80, body_bottom - cur_y)
-            slot_h = min(66, max(44, (avail_h - slot_gap * (len(items) - 1)) // len(items)))
-            num_font = loader.get("bold", 18)
+            slot_h = min(64, max(44, (avail_h - slot_gap * (len(items) - 1)) // len(items)))
+            num_font = loader.get("bold", 17)
             for idx, item in enumerate(items, start=1):
                 row_y0 = cur_y + (idx - 1) * (slot_h + slot_gap)
                 row_y1 = row_y0 + slot_h
@@ -709,34 +754,36 @@ def render_card(
                     break
                 draw.rounded_rectangle(
                     (content_x, row_y0, body_right, row_y1),
-                    radius=12,
-                    fill=Palette.SURFACE_ELEVATED,
-                    outline=Palette.BORDER,
+                    radius=14,
+                    fill=(17, 27, 46, 188),
+                    outline=(148, 163, 184, 48),
                     width=1,
                 )
                 badge_x = content_x + 14
                 badge_y = row_y0 + (slot_h - 32) // 2
                 draw.rounded_rectangle(
                     (badge_x, badge_y, badge_x + 32, badge_y + 32),
-                    radius=8,
-                    fill=Palette.CYAN_DIM,
+                    radius=9,
+                    fill=(accent[0], accent[1], accent[2], 42),
+                    outline=(*accent, 140),
+                    width=1,
                 )
-                num_str = str(idx)
+                num_str = f"0{idx}" if idx < 10 else str(idx)
                 nw, nh = _text_size(draw, num_str, num_font)
                 draw.text(
                     (badge_x + (32 - nw) // 2, badge_y + (32 - nh) // 2 - 2),
                     num_str,
                     font=num_font,
-                    fill=Palette.CYAN,
+                    fill=(*accent, 255),
                 )
                 item_lines, item_font, item_lh = _wrap_text_to_box(
                     draw,
                     item,
                     loader,
                     weight="medium",
-                    start_size=20,
+                    start_size=19,
                     min_size=15,
-                    max_width=body_w - 76,
+                    max_width=body_w - 78,
                     max_height=slot_h - 10,
                     max_lines=2,
                 )
@@ -746,139 +793,218 @@ def render_card(
                         (content_x + 60, text_y),
                         il,
                         font=item_font,
-                        fill=Palette.TEXT_PRIMARY,
+                        fill=(*Palette.TEXT_PRIMARY, 255),
                     )
                     text_y += item_lh
-
     else:
-        # BREAKING, MARKET_UPDATE, STANDARD_HEADLINE
         has_metric = bool(request.metric_value.strip())
-        metric_box_w = 340 if has_metric else 0
-        headline_w = body_w - (metric_box_w + 24 if has_metric else 0)
+        has_chart = verified_series is not None
+        show_right_pod = has_metric or has_chart
+        right_pod_w = min(400, int(body_w * 0.37)) if show_right_pod else 0
+        left_w = body_w - (right_pod_w + 32 if show_right_pod else 0)
 
+        # Hero Editorial Headline
         hl_lines, hl_font, hl_lh = _wrap_text_to_box(
             draw,
             request.headline,
             loader,
             weight="bold",
-            start_size=46 if not has_metric else 42,
-            min_size=26,
-            max_width=headline_w,
-            max_height=int(body_h * 0.56),
+            start_size=50 if not show_right_pod else 44,
+            min_size=28,
+            max_width=left_w,
+            max_height=int(body_h * 0.54),
             max_lines=4,
+            line_spacing_ratio=1.18,
         )
-        cur_y = body_top
+        cur_y = body_top + 4
         for line in hl_lines:
-            draw.text((content_x, cur_y), line, font=hl_font, fill=Palette.TEXT_PRIMARY)
+            draw.text((content_x, cur_y), line, font=hl_font, fill=(*Palette.TEXT_PRIMARY, 255))
             cur_y += hl_lh
 
-        if has_metric:
-            mx0 = content_x + headline_w + 24
-            my1 = min(body_top + 220, body_bottom)
-            card_outline = (
-                theme.accent if request.template == CardTemplate.BREAKING else Palette.BORDER
+        # Editorial Deck / Subtitle directly beneath headline
+        deck_source = request.subtitle.strip()
+        bullets = [b.strip() for b in request.bullet_points if b.strip()]
+        if not deck_source and bullets:
+            deck_source = bullets[0]
+            bullets = bullets[1:]
+
+        if deck_source and cur_y + 44 < body_bottom:
+            cur_y += 14
+            deck_lines, deck_font, deck_lh = _wrap_text_to_box(
+                draw,
+                deck_source,
+                loader,
+                weight="regular",
+                start_size=22,
+                min_size=17,
+                max_width=left_w,
+                max_height=min(92, body_bottom - cur_y),
+                max_lines=2,
+                line_spacing_ratio=1.30,
             )
+            for dl in deck_lines:
+                draw.text(
+                    (content_x, cur_y),
+                    dl,
+                    font=deck_font,
+                    fill=(*Palette.TEXT_SECONDARY, 238),
+                )
+                cur_y += deck_lh
+
+        # Key Highlights Strip at bottom of left column
+        remaining_bullets = bullets[:2]
+        if remaining_bullets and cur_y + 58 <= body_bottom:
+            cur_y = max(cur_y + 18, body_bottom - (62 * len(remaining_bullets)))
+            for b_text in remaining_bullets:
+                if cur_y + 36 > body_bottom:
+                    break
+                b_lines, b_font, b_lh = _wrap_text_to_box(
+                    draw,
+                    b_text,
+                    loader,
+                    weight="medium",
+                    start_size=18,
+                    min_size=15,
+                    max_width=left_w - 22,
+                    max_height=min(52, body_bottom - cur_y),
+                    max_lines=2,
+                )
+                block_h = len(b_lines) * b_lh
+                draw.rounded_rectangle(
+                    (content_x, cur_y + 3, content_x + 4, cur_y + max(18, block_h - 2)),
+                    radius=2,
+                    fill=(*accent, 230),
+                )
+                for bl in b_lines:
+                    draw.text(
+                        (content_x + 16, cur_y),
+                        bl,
+                        font=b_font,
+                        fill=(226, 232, 240, 230),
+                    )
+                    cur_y += b_lh
+                cur_y += 10
+
+        # Right-hand Frosted Glass Spotlight Pod (ONLY when real metric or verified chart exists!)
+        if show_right_pod:
+            pod_x0 = content_x + left_w + 32
+            pod_y0 = body_top + 4
+            pod_y1 = body_bottom if has_chart else min(body_bottom, pod_y0 + 250)
+
             draw.rounded_rectangle(
-                (mx0, body_top, body_right, my1),
-                radius=16,
-                fill=Palette.SURFACE_ELEVATED,
-                outline=card_outline,
+                (pod_x0, pod_y0, body_right, pod_y1),
+                radius=20,
+                fill=(15, 24, 44, 212),
+                outline=(*accent, 130),
                 width=1,
             )
-            lbl_font = loader.get("semibold", 16)
-            m_lbl = _truncate_single_line(
-                draw, request.metric_label or "KEY FIGURE", lbl_font, metric_box_w - 36
+            # Subtle top inner highlight bar inside pod
+            draw.rounded_rectangle(
+                (pod_x0 + 24, pod_y0, pod_x0 + 104, pod_y0 + 3),
+                radius=1,
+                fill=(*secondary_glow, 220),
             )
-            draw.text((mx0 + 18, body_top + 18), m_lbl, font=lbl_font, fill=Palette.TEXT_MUTED)
 
-            val_lines, val_font, val_lh = _wrap_text_to_box(
-                draw,
-                request.metric_value,
-                loader,
-                weight="bold",
-                start_size=48,
-                min_size=26,
-                max_width=metric_box_w - 36,
-                max_height=90,
-                max_lines=2,
-            )
-            vy = body_top + 48
-            for vl in val_lines:
-                draw.text((mx0 + 18, vy), vl, font=val_font, fill=theme.accent)
-                vy += val_lh
+            inner_pad = 26
+            pod_inner_w = right_pod_w - 2 * inner_pad
+            val_cursor_y = pod_y0 + 24
 
-            if request.metric_delta and vy + 46 <= my1:
-                _draw_delta_badge(
-                    draw,
-                    mx0 + 18,
-                    vy + 8,
-                    request.metric_delta,
-                    request.metric_is_positive,
-                    loader.get("semibold", 17),
-                    metric_box_w - 36,
-                )
-
-        # Bullet highlights panel below headline
-        bullets = [b.strip() for b in request.bullet_points if b.strip()][:3]
-        if bullets and cur_y + 52 < body_bottom:
-            panel_top = max(cur_y + 18, body_top + 150)
             if has_metric:
-                panel_top = max(panel_top, min(body_top + 236, body_bottom - 80))
-            if panel_top + 48 < body_bottom:
-                draw.rounded_rectangle(
-                    (content_x, panel_top, body_right, body_bottom),
-                    radius=14,
-                    fill=Palette.SURFACE_ELEVATED,
-                    outline=Palette.BORDER_SUBTLE,
-                    width=1,
+                lbl_font = loader.get("semibold", 14)
+                m_lbl = _truncate_single_line(
+                    draw,
+                    (request.metric_label or "HEADLINE FIGURE").upper(),
+                    lbl_font,
+                    pod_inner_w,
                 )
-                by = panel_top + 16
-                for bullet in bullets:
-                    if by + 26 > body_bottom - 10:
-                        break
-                    b_lines, b_font, b_lh = _wrap_text_to_box(
-                        draw,
-                        f"• {bullet}",
-                        loader,
-                        weight="regular",
-                        start_size=21,
-                        min_size=16,
-                        max_width=body_w - 36,
-                        max_height=body_bottom - by - 8,
-                        max_lines=2,
-                    )
-                    for bl in b_lines:
-                        if by + b_lh > body_bottom - 6:
-                            break
-                        draw.text(
-                            (content_x + 18, by),
-                            bl,
-                            font=b_font,
-                            fill=Palette.TEXT_SECONDARY,
-                        )
-                        by += b_lh
-                    by += 6
+                draw.text(
+                    (pod_x0 + inner_pad, val_cursor_y),
+                    m_lbl,
+                    font=lbl_font,
+                    fill=(*Palette.TEXT_MUTED, 255),
+                )
+                val_cursor_y += 28
 
-    # Footer bar (source attribution + UTC/VN timestamp)
-    draw.line((content_x, footer_y, body_right, footer_y), fill=Palette.BORDER, width=1)
-    footer_font = loader.get("medium", 16)
+                val_lines, val_font, val_lh = _wrap_text_to_box(
+                    draw,
+                    request.metric_value,
+                    loader,
+                    weight="bold",
+                    start_size=58 if not has_chart else 46,
+                    min_size=28,
+                    max_width=pod_inner_w,
+                    max_height=115,
+                    max_lines=2,
+                    line_spacing_ratio=1.12,
+                )
+                for vl in val_lines:
+                    draw.text(
+                        (pod_x0 + inner_pad, val_cursor_y),
+                        vl,
+                        font=val_font,
+                        fill=(*accent, 255),
+                    )
+                    val_cursor_y += val_lh
+
+                if request.metric_delta and val_cursor_y + 44 <= pod_y1 - 12:
+                    _draw_delta_badge(
+                        draw,
+                        pod_x0 + inner_pad,
+                        val_cursor_y + 10,
+                        request.metric_delta,
+                        request.metric_is_positive,
+                        loader.get("semibold", 17),
+                        pod_inner_w,
+                    )
+                    val_cursor_y += 56
+
+            if verified_series is not None and pod_y1 - val_cursor_y >= 145:
+                _draw_verified_series_chart(
+                    draw,
+                    (pod_x0 + 16, val_cursor_y + 8, body_right - 16, pod_y1 - 16),
+                    verified_series,
+                    loader,
+                    accent,
+                )
+
+    # 5. Magazine Footer Bar
+    draw.line(
+        (content_x, footer_y, body_right, footer_y),
+        fill=(148, 163, 184, 42),
+        width=1,
+    )
+    footer_font = loader.get("medium", 15)
     src_text = request.source_attribution.strip() or request.brand_name
     ts_text = request.timestamp_label.strip()
-    src_clean = _truncate_single_line(draw, f"Source: {src_text}", footer_font, int(body_w * 0.56))
-    draw.text((content_x, footer_y + 16), src_clean, font=footer_font, fill=Palette.TEXT_MUTED)
+
+    draw.ellipse(
+        (content_x, footer_y + 20, content_x + 8, footer_y + 28),
+        fill=(*accent, 235),
+    )
+    src_clean = _truncate_single_line(
+        draw, f"SOURCE · {src_text.upper()}", footer_font, int(body_w * 0.56)
+    )
+    draw.text(
+        (content_x + 16, footer_y + 14),
+        src_clean,
+        font=footer_font,
+        fill=(*Palette.TEXT_MUTED, 255),
+    )
 
     if ts_text:
         ts_clean = _truncate_single_line(draw, ts_text, footer_font, int(body_w * 0.40))
         ts_w, _ = _text_size(draw, ts_clean, footer_font)
         draw.text(
-            (body_right - ts_w, footer_y + 16),
+            (body_right - ts_w, footer_y + 14),
             ts_clean,
             font=footer_font,
-            fill=Palette.TEXT_MUTED,
+            fill=(*Palette.TEXT_MUTED, 255),
         )
 
+    final_img = Image.alpha_composite(canvas, overlay).convert("RGB")
+
     buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
+    final_img.save(buf, format="PNG", optimize=True)
     png_bytes = buf.getvalue()
 
     storage_path = f"{request.draft_id}/{request.revision}.png"

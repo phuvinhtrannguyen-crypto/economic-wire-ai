@@ -5,6 +5,7 @@ export interface DraftEditableFields {
   headline_en: string;
   headline_vi: string;
   summary_vi: string;
+  article_en: string;
   potential_impact_vi: string;
   post_en: string;
   post_vi: string;

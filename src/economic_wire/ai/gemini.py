@@ -562,15 +562,30 @@ class MockAIAdapter:
                 card_metric = raw_val
 
         headline_en = cluster.canonical_title
-        headline_vi = cluster.canonical_title
-        source_label = (lead_item.source_name or lead_item.source_id) if lead_item else ""
+        headline_vi = f"Editorial Analysis: {cluster.canonical_title}"
+        source_label = (
+            (lead_item.source_name or lead_item.source_id) if lead_item else "Official Wire"
+        )
         summary_vi = (
-            f"Sự kiện ghi nhận từ {source_label}: {lead_item.title}."
+            f"Latest release from {source_label}: {lead_item.title}."
             if lead_item is not None
-            else f"Cụm sự kiện: {cluster.canonical_title}."
+            else f"Macroeconomic event update: {cluster.canonical_title}."
+        )
+        lead_excerpt = lead_item.excerpt if lead_item and lead_item.excerpt else headline_en
+        article_en = (
+            f"{summary_vi} The announcement highlights key policy and economic developments "
+            f"monitored closely across global rates and currency markets.\n\n"
+            f"## Key Developments & Data Breakdown\n"
+            f"{lead_excerpt}\n\n"
+            f"## Macroeconomic Context\n"
+            f"Policy authorities and market participants continue evaluating incoming releases "
+            f"within the broader monetary and growth cycle reported by {source_label}.\n\n"
+            f"## Market & Cross-Asset Implications\n"
+            f"Cross-asset pricing across sovereign yields, foreign exchange, and equities remains "
+            f"sensitive to subsequent official data confirmations."
         )
         post_en = f"{headline_en}"[:240]
-        post_vi = f"{headline_vi}"[:240]
+        post_vi = f"{headline_en}"[:240]
 
         is_priority = cluster.topic in {
             Topic.MONETARY_POLICY,
@@ -583,12 +598,15 @@ class MockAIAdapter:
             headline_en=headline_en,
             headline_vi=headline_vi,
             summary_vi=summary_vi,
+            article_en=article_en,
             topic=cluster.topic,
             event_at=cluster.event_at,
             verification_status=evidence.baseline_verification,
             claims=claims,
             key_figures=key_figures,
-            potential_impact_vi="Cần theo dõi phản ứng thị trường và dữ liệu tiếp theo.",
+            potential_impact_vi=(
+                "Monitor sovereign yield curves, FX rates, and subsequent releases."
+            ),
             risk_flags=list(evidence.risk_flags),
             importance_components=ImportanceComponents(
                 economic_impact=26 if is_priority else 18,

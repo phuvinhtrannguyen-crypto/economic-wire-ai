@@ -21,7 +21,7 @@ from economic_wire.models import (
     ensure_utc_datetime,
 )
 
-PROMPT_VERSION = "editor_v1"
+PROMPT_VERSION = "editor_v2"
 
 _CODE_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
 
@@ -67,9 +67,26 @@ class ImportanceComponentsSchema(BaseModel):
 class AIEditorResponseSchema(BaseModel):
     """Gemini-compatible structured JSON schema matching SPEC 7.2."""
 
-    headline_en: str = Field(min_length=1)
-    headline_vi: str = Field(min_length=1)
-    summary_vi: str = Field(min_length=1)
+    headline_en: str = Field(
+        min_length=1,
+        description="Primary authoritative financial headline in 100% English.",
+    )
+    headline_vi: str = Field(
+        min_length=1,
+        description="Secondary editorial subheadline / deck in 100% English.",
+    )
+    summary_vi: str = Field(
+        min_length=1,
+        description="Concise 2-3 sentence executive summary in 100% English.",
+    )
+    article_en: str = Field(
+        default="",
+        description=(
+            "Complete 500-800 word long-form financial journalism article in 100% English "
+            "(Markdown with executive lead + ## Key Developments & Data Breakdown + "
+            "## Macroeconomic Backdrop + ## Market & Cross-Asset Outlook)."
+        ),
+    )
     topic: Topic
     event_at: str | None = Field(
         default=None,
@@ -102,6 +119,7 @@ class AIEditorResponseSchema(BaseModel):
             headline_en=self.headline_en.strip(),
             headline_vi=self.headline_vi.strip(),
             summary_vi=self.summary_vi.strip(),
+            article_en=self.article_en.strip(),
             topic=self.topic,
             event_at=parsed_event_at,
             verification_status=self.verification_status,

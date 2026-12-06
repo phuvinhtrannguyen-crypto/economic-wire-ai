@@ -171,19 +171,22 @@ def _split_plain_to_html_chunks(
 
 
 def format_draft_telegram_text(draft: DraftRecord) -> str:
-    """Format a verified draft into plain structured text ready for Telegram HTML escaping."""
+    """Format a verified draft into crisp 100% English editorial text for Telegram."""
     prefix = "[BREAKING] " if draft.is_breaking else ""
-    lines: list[str] = [
-        f"{prefix}{draft.headline_vi}",
-        f"EN: {draft.headline_en}",
-        f"Tóm tắt: {draft.summary_vi}",
-    ]
+    lines: list[str] = [f"{prefix}{draft.headline_en}"]
+    if draft.headline_vi and draft.headline_vi.strip().lower() != draft.headline_en.strip().lower():
+        lines.append(draft.headline_vi.strip())
+    lines.append(f"Executive Brief: {draft.summary_vi}")
     if draft.card_metric:
-        lines.append(f"Chỉ số chính: {draft.card_metric}")
-    if draft.post_en:
-        lines.append(f"X (EN):\n{draft.post_en}")
+        lines.append(f"Key Metric: {draft.card_metric}")
+    if draft.article_en.strip():
+        words = len(draft.article_en.split())
+        mins = max(1, round(words / 220))
+        lines.append(f"Full Article Ready: {words} words (~{mins} min read)")
+    elif draft.post_en:
+        lines.append(f"X Wire:\n{draft.post_en}")
     source_label = draft.primary_source_name or draft.primary_source_url
-    lines.append(f"Điểm: {draft.score.total_score}/100 | Nguồn: {source_label}")
+    lines.append(f"Score: {draft.score.total_score}/100 | Source: {source_label}")
     return "\n".join(lines)
 
 

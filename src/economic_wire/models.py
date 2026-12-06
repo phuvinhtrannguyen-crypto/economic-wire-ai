@@ -307,6 +307,7 @@ class AIEditorOutput(BaseModel):
     headline_en: str = Field(min_length=1)
     headline_vi: str = Field(min_length=1)
     summary_vi: str = Field(min_length=1)
+    article_en: str = ""
     topic: Topic
     event_at: OptionalUtcDatetime = None
     verification_status: VerificationStatus
@@ -384,6 +385,7 @@ class DraftRecord(BaseModel):
     headline_en: str = Field(min_length=1)
     headline_vi: str = Field(min_length=1)
     summary_vi: str = Field(min_length=1)
+    article_en: str = ""
     potential_impact_vi: str = ""
     post_en: str = ""
     post_vi: str = ""
@@ -488,6 +490,8 @@ class CardRenderRequest(BaseModel):
     brand_name: str = "Economic Wire AI"
     topic: Topic = Topic.OTHER
     headline: str = Field(min_length=1)
+    subtitle: str = ""
+    read_time_label: str = ""
     metric_label: str = ""
     metric_value: str = ""
     metric_delta: str = ""

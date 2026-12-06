@@ -17,7 +17,7 @@ sources:
     rate_limit:
       requests_per_minute: 12
       min_interval_seconds: 5.0
-    content_access: "permitted_excerpt"
+    content_access: "permitted_fulltext"
     attribution: "Board of Governors of the Federal Reserve System"
     notes: "Audited 2026-12-06: HTTP 200 (text/xml), 20 items, newest 2026-12-04T21:30Z; listed on federalreserve.gov/feeds/feeds.htm."
 
@@ -35,7 +35,7 @@ sources:
     rate_limit:
       requests_per_minute: 12
       min_interval_seconds: 5.0
-    content_access: "permitted_excerpt"
+    content_access: "permitted_fulltext"
     attribution: "Board of Governors of the Federal Reserve System"
     notes: "Audited 2026-12-06: HTTP 200 (text/xml), 15 items, newest 2026-11-24T19:00Z; FOMC/discount rate releases."
 
@@ -107,7 +107,7 @@ sources:
     rate_limit:
       requests_per_minute: 12
       min_interval_seconds: 5.0
-    content_access: "permitted_excerpt"
+    content_access: "permitted_fulltext"
     attribution: "European Central Bank"
     notes: "Audited 2026-12-06: HTTP 200 (application/rss+xml), robots.txt allowed, 15 items, newest 2026-12-04T13:00Z."
 
@@ -125,7 +125,7 @@ sources:
     rate_limit:
       requests_per_minute: 10
       min_interval_seconds: 6.0
-    content_access: "permitted_excerpt"
+    content_access: "permitted_fulltext"
     attribution: "Bank of England"
     notes: "Audited 2026-12-06: HTTP 200 (text/xml; charset=utf-8), robots.txt allowed, 25 items, newest 2026-12-04T12:00Z."
 
@@ -197,7 +197,7 @@ sources:
     rate_limit:
       requests_per_minute: 10
       min_interval_seconds: 6.0
-    content_access: "permitted_excerpt"
+    content_access: "permitted_fulltext"
     attribution: "Eurostat"
     notes: "Audited 2026-12-06: HTTP 200 (application/xml), robots.txt allowed, 25 items, newest 2026-12-06T11:00Z."
 
@@ -215,7 +215,7 @@ sources:
     rate_limit:
       requests_per_minute: 10
       min_interval_seconds: 6.0
-    content_access: "permitted_excerpt"
+    content_access: "permitted_fulltext"
     attribution: "Bank for International Settlements"
     notes: "Audited 2026-12-06: HTTP 200 (application/rss+xml), robots.txt allowed, 4 items, newest 2026-12-03T00:00Z."
 
@@ -233,7 +233,7 @@ sources:
     rate_limit:
       requests_per_minute: 10
       min_interval_seconds: 6.0
-    content_access: "permitted_excerpt"
+    content_access: "permitted_fulltext"
     attribution: "Bank of Japan"
     notes: "Audited 2026-12-06: HTTP 200 (application/xml), robots.txt allowed, 25 items, newest 2026-12-04T07:00Z."
 

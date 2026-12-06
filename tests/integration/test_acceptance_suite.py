@@ -1120,10 +1120,26 @@ class TestAcceptanceSuite23:
         with Image.open(io.BytesIO(res.png_bytes)) as img:
             assert img.format == "PNG"
             assert img.size == (1200, 675)
-            # Without verified_series, right-hand chart region remains uniform SURFACE_ELEVATED
-            # RGB (22, 35, 58), proving no fake price chart was drawn.
-            chart_region = img.crop((800, 320, 1100, 520))
-            assert set(chart_region.getcolors(maxcolors=16) or []) == {(60000, (22, 35, 58))}
+            # Without verified_series or metric_value, right-hand chart pod is NOT drawn;
+            # passing a real VerifiedSeries changes the right-hand region measurably.
+            no_chart_crop = img.crop((800, 260, 1120, 520)).tobytes()
+
+        from economic_wire.content.render import VerifiedSeries, VerifiedSeriesPoint
+
+        res_with_series = render_card(
+            req_no_metric,
+            verified_series=VerifiedSeries(
+                title="CPI YoY",
+                unit="%",
+                source="GSO",
+                points=[
+                    VerifiedSeriesPoint(label="Q3", value=3.4),
+                    VerifiedSeriesPoint(label="Q4", value=3.6),
+                ],
+            ),
+        )
+        with Image.open(io.BytesIO(res_with_series.png_bytes)) as img_chart:
+            assert img_chart.crop((800, 260, 1120, 520)).tobytes() != no_chart_crop
 
     async def test_acceptance_14_hourly_job_idempotent_on_consecutive_runs(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

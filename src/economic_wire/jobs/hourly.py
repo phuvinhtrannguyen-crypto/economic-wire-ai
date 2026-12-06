@@ -23,6 +23,7 @@ from economic_wire.config import (
 )
 from economic_wire.content.post import build_post_package
 from economic_wire.content.render import render_card
+from economic_wire.crawler.enrich import enrich_cluster_articles
 from economic_wire.crawler.registry import (
     CrawlBatchResult,
     SourceCrawlHealth,
@@ -123,14 +124,23 @@ def _build_offline_dry_run_ai_output(
 
     return AIEditorOutput(
         headline_en=cluster.canonical_title,
-        headline_vi=f"[Dry-Run] {cluster.canonical_title}",
-        summary_vi=f"Bản xem trước dry-run (chưa gọi Gemini AI): {summary_src}",
+        headline_vi=f"[Dry-Run Preview] {cluster.canonical_title}",
+        summary_vi=f"Dry-run preview brief (Gemini AI disabled): {summary_src}",
+        article_en=(
+            f"{summary_src}\n\n"
+            f"## Key Developments & Data Breakdown\n"
+            f"{summary_src}\n\n"
+            f"## Macroeconomic Context\n"
+            f"Offline dry-run preview generated without invoking live Gemini AI.\n\n"
+            f"## Market & Cross-Asset Implications\n"
+            f"Enable live AI mode to generate the full 500-800 word analytical feature."
+        ),
         topic=cluster.topic,
         event_at=cluster.event_at,
         verification_status=cluster.verification_status,
         claims=claims,
         key_figures=[],
-        potential_impact_vi="Dry-run preview mode; chưa chạy phân tích Gemini AI.",
+        potential_impact_vi="Dry-run preview mode; live Gemini market impact analysis skipped.",
         risk_flags=risk_flags,
         importance_components=ImportanceComponents(
             economic_impact=22 if cluster.has_official_primary else 16,
@@ -219,7 +229,7 @@ async def run_hourly_job(
     telegram_enabled = bool(app_settings.get("telegram_enabled", config.telegram_enabled))
     bootstrap_completed = bool(app_settings.get("bootstrap_completed", False))
     lang_raw = str(app_settings.get("default_post_language") or config.default_post_language.value)
-    post_lang = PostLanguage(lang_raw)
+    PostLanguage(lang_raw)
     effective_scoring = _resolve_scoring_config(config.scoring, app_settings)
     effective_config = (
         config
@@ -307,7 +317,7 @@ async def run_hourly_job(
             card_out_dir = repo.output_dir / "cards"
 
         # 6. Pre-AI heuristic gate & priority ordering -> Evidence -> AI -> Score & Gate -> Draft
-        excerpt_limit = min(config.settings.max_input_chars, 1800)
+        excerpt_limit = min(config.settings.max_input_chars, 3600)
         prepared_candidates: list[
             tuple[
                 EventCluster,
@@ -377,6 +387,15 @@ async def run_hourly_job(
                         cluster.cluster_key,
                     )
                     continue
+                if not effective_dry_run:
+                    cluster, enriched_arts = await enrich_cluster_articles(
+                        cluster, config.settings.http, max_chars=4500
+                    )
+                    if enriched_arts:
+                        repo.upsert_articles(enriched_arts)
+                        bundle = build_evidence_bundle(cluster, max_excerpt_chars=excerpt_limit)
+                        ev_items = bundle.evidence_items
+                        ev_hash = bundle.evidence_hash
                 invocation = await active_ai_client.edit_cluster(cluster, bundle)
                 if invocation.cache_hit:
                     run_summary.ai_cache_hits += 1
@@ -429,8 +448,17 @@ async def run_hourly_job(
                 if existing_draft
                 else uuid5(NAMESPACE_URL, idempotency_key)
             )
-            card_headline = ai_output.card_headline.strip() or (
-                ai_output.headline_vi if post_lang == PostLanguage.VI else ai_output.headline_en
+            card_headline = ai_output.card_headline.strip() or ai_output.headline_en
+            card_subtitle = (
+                ai_output.headline_vi.strip()
+                if ai_output.headline_vi.strip().lower() != card_headline.lower()
+                else ai_output.summary_vi.strip()
+            )
+            word_count = len(ai_output.article_en.split()) if ai_output.article_en.strip() else 0
+            read_time_label = (
+                f"{max(1, round(word_count / 220))} MIN READ · {word_count} WORDS"
+                if word_count >= 100
+                else "EDITORIAL FEATURE"
             )
             metric_value = ai_output.card_metric.strip()
             metric_label = (
@@ -447,6 +475,8 @@ async def run_hourly_job(
                 brand_name=brand_name,
                 topic=ai_output.topic,
                 headline=card_headline,
+                subtitle=card_subtitle,
+                read_time_label=read_time_label,
                 metric_label=metric_label,
                 metric_value=metric_value,
                 bullet_points=bullets,
@@ -455,7 +485,7 @@ async def run_hourly_job(
                     cluster.event_at or cluster.last_updated_at, tz_name
                 ),
                 verification_badge=final_verification,
-                language=post_lang,
+                language=PostLanguage.EN,
             )
             card_res = render_card(card_req, output_dir=card_out_dir)
             storage_path = repo.upload_card_png(card_res.storage_path, card_res.png_bytes)
@@ -471,6 +501,7 @@ async def run_hourly_job(
                 headline_en=ai_output.headline_en,
                 headline_vi=ai_output.headline_vi,
                 summary_vi=ai_output.summary_vi,
+                article_en=ai_output.article_en,
                 potential_impact_vi=post_pkg.internal_note_vi,
                 post_en=post_pkg.post_en,
                 post_vi=post_pkg.post_vi,

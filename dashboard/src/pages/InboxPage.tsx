@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -10,6 +11,7 @@ import {
   Search,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { countArticleWords, formatReadTimeBadge } from '../components/ArticleMarkdown';
 import { NewsCardImage } from '../components/NewsCardImage';
 import {
   DraftStatusBadge,
@@ -113,7 +115,7 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
       const safeSearch = sanitizeSearchQuery(appliedSearch);
       if (safeSearch) {
         query = query.or(
-          `headline_en.ilike.%${safeSearch}%,headline_vi.ilike.%${safeSearch}%,summary_vi.ilike.%${safeSearch}%`,
+          `headline_en.ilike.%${safeSearch}%,headline_vi.ilike.%${safeSearch}%,summary_vi.ilike.%${safeSearch}%,article_en.ilike.%${safeSearch}%`,
         );
       }
 
@@ -401,40 +403,53 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
         <div className="grid-2">
           {drafts.map((draft) => {
             const sourceGroups = countIndependentSources(draft.evidence_items);
+            const wordCount = countArticleWords(draft.article_en);
+            const readBadge = formatReadTimeBadge(wordCount);
+            const primaryHeadline = draft.headline_en || draft.headline_vi;
+            const secondaryDeck =
+              draft.headline_vi && draft.headline_vi !== primaryHeadline
+                ? draft.headline_vi
+                : '';
+
             return (
               <article key={draft.id} className="card stack">
-                <NewsCardImage
-                  client={client}
-                  storagePath={draft.card_storage_path}
-                  altText={draft.card_alt_text}
-                  draftId={draft.id}
-                  compact
-                />
+                <Link to={`/drafts/${draft.id}`} className="inbox-cover-link">
+                  <NewsCardImage
+                    client={client}
+                    storagePath={draft.card_storage_path}
+                    altText={draft.card_alt_text}
+                    draftId={draft.id}
+                    compact
+                  />
+                </Link>
 
                 <div className="row">
                   <ScoreBadge score={draft.total_score} isBreaking={draft.is_breaking} />
                   <VerificationBadge status={draft.verification_status} />
                   <DraftStatusBadge status={draft.status} />
                   <span className="badge badge-slate">{getTopicLabel(draft.topic)}</span>
+                  <span className="badge badge-cyan mono">
+                    <BookOpen size={12} /> {readBadge}
+                  </span>
                 </div>
 
-                <div className="stack" style={{ gap: 4 }}>
-                  <h2 style={{ margin: 0, fontSize: 16, lineHeight: 1.35 }}>
+                <div className="stack" style={{ gap: 6 }}>
+                  <h2 style={{ margin: 0, fontSize: 17, lineHeight: 1.35, fontWeight: 700 }}>
                     <Link
                       to={`/drafts/${draft.id}`}
                       style={{ color: 'var(--text-primary)', textDecoration: 'none' }}
                     >
-                      {draft.headline_vi || draft.headline_en}
+                      {primaryHeadline}
                     </Link>
                   </h2>
-                  {draft.headline_en && draft.headline_vi && (
-                    <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                      {draft.headline_en}
+                  {secondaryDeck && (
+                    <div style={{ fontSize: 13.5, color: '#cbd5e1', lineHeight: 1.45 }}>
+                      {secondaryDeck}
                     </div>
                   )}
                   <p
                     style={{
-                      margin: '4px 0 0',
+                      margin: '2px 0 0',
                       fontSize: 13,
                       color: 'var(--text-secondary)',
                       display: '-webkit-box',
@@ -458,23 +473,30 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
                 </div>
 
                 <div className="row" style={{ marginTop: 'auto' }}>
+                  <Link to={`/drafts/${draft.id}`} className="btn btn-primary btn-sm">
+                    <BookOpen size={14} /> Đọc bài báo <ExternalLink size={13} />
+                  </Link>
                   <button
                     type="button"
                     className="btn btn-sm"
+                    onClick={() =>
+                      void handleCopyPost(
+                        draft.article_en
+                          ? `${primaryHeadline}\n\n${draft.article_en}`
+                          : draft.summary_vi,
+                        'Full Article',
+                      )
+                    }
+                  >
+                    <Copy size={14} /> Copy Article
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
                     onClick={() => void handleCopyPost(draft.post_en, 'EN')}
                   >
                     <Copy size={14} /> Copy EN
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => void handleCopyPost(draft.post_vi, 'VI')}
-                  >
-                    <Copy size={14} /> Copy VI
-                  </button>
-                  <Link to={`/drafts/${draft.id}`} className="btn btn-primary btn-sm">
-                    Chi tiết <ExternalLink size={14} />
-                  </Link>
                 </div>
               </article>
             );

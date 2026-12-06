@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Archive,
   ArrowLeft,
+  BookOpen,
   Check,
   CheckCircle2,
   Copy,
@@ -18,6 +19,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
+import {
+  ArticleMarkdown,
+  countArticleWords,
+  formatReadTimeBadge,
+} from '../components/ArticleMarkdown';
 import { NewsCardImage } from '../components/NewsCardImage';
 import {
   DraftStatusBadge,
@@ -78,6 +84,7 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
     headline_en: '',
     headline_vi: '',
     summary_vi: '',
+    article_en: '',
     potential_impact_vi: '',
     post_en: '',
     post_vi: '',
@@ -97,6 +104,7 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
       headline_en: row.headline_en ?? '',
       headline_vi: row.headline_vi ?? '',
       summary_vi: row.summary_vi ?? '',
+      article_en: row.article_en ?? '',
       potential_impact_vi: row.potential_impact_vi ?? '',
       post_en: row.post_en ?? '',
       post_vi: row.post_vi ?? '',
@@ -232,6 +240,7 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
         headline_en: editForm.headline_en.trim(),
         headline_vi: editForm.headline_vi.trim(),
         summary_vi: editForm.summary_vi.trim(),
+        article_en: editForm.article_en.trim(),
         potential_impact_vi: editForm.potential_impact_vi.trim(),
         post_en: editForm.post_en.trim(),
         post_vi: editForm.post_vi.trim(),
@@ -369,6 +378,19 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
   const bilingualLength = measureXWeightedLength(bilingualText);
   const safePrimarySourceUrl = sanitizeExternalUrl(draft.primary_source_url);
   const safePublishedXUrl = sanitizeExternalUrl(draft.published_x_url);
+  const articleWordCount = countArticleWords(draft.article_en);
+  const editWordCount = countArticleWords(editForm.article_en);
+  const primaryTitle = draft.headline_en || draft.headline_vi;
+  const deckSubtitle =
+    draft.headline_vi && draft.headline_vi !== primaryTitle ? draft.headline_vi : '';
+  const fullArticleCopyPayload = [
+    primaryTitle,
+    deckSubtitle,
+    draft.article_en || draft.summary_vi,
+    safePrimarySourceUrl ? `Source: ${safePrimarySourceUrl}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   const scoreBreakdown = draft.score_breakdown ?? {};
   const scoreComponents = [
@@ -407,114 +429,154 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
         </div>
       )}
 
-      <section className="card stack">
-        <div className="row">
-          <ScoreBadge score={draft.total_score} isBreaking={draft.is_breaking} />
-          <VerificationBadge status={draft.verification_status} />
-          <DraftStatusBadge status={draft.status} />
-          <span className="badge badge-slate">{getTopicLabel(draft.topic)}</span>
-          <span className="badge badge-slate mono">Rev #{draft.revision}</span>
-          <span className="badge badge-slate mono">Lock v{draft.version_lock}</span>
-        </div>
-
-        <h1 className="page-title">{draft.headline_vi || draft.headline_en}</h1>
-        {draft.headline_en && (
-          <p className="page-subtitle" style={{ fontSize: 14 }}>
-            {draft.headline_en}
-          </p>
-        )}
-
-        <div className="row" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-          <span>Nguồn chính: {draft.primary_source_name || 'Chưa rõ'}</span>
-          {safePrimarySourceUrl && (
-            <a
-              href={safePrimarySourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="row"
-              style={{ gap: 4 }}
-            >
-              Mở bài gốc <ExternalLink size={13} />
-            </a>
-          )}
-          <span>Thời gian sự kiện: {formatVnDateTime(draft.event_at)}</span>
-          <span>Cập nhật: {formatVnDateTime(draft.updated_at)}</span>
-        </div>
-
-        {draft.published_manual_at && (
-          <div className="banner banner-success">
-            <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
-            <div>
-              Đã đánh dấu đăng X thủ công lúc {formatVnDateTime(draft.published_manual_at)}.
-              {safePublishedXUrl && (
-                <>
-                  {' '}
-                  <a href={safePublishedXUrl} target="_blank" rel="noopener noreferrer">
-                    Xem bài đã đăng trên X
-                  </a>
-                </>
-              )}
-            </div>
+      <article className="reader-shell" aria-label="Magazine Article Reader">
+        <div className="reader-inner">
+          <div className="row">
+            <ScoreBadge score={draft.total_score} isBreaking={draft.is_breaking} />
+            <VerificationBadge status={draft.verification_status} />
+            <DraftStatusBadge status={draft.status} />
+            <span className="badge badge-slate">{getTopicLabel(draft.topic)}</span>
+            <span className="badge badge-cyan mono">
+              <BookOpen size={12} /> {formatReadTimeBadge(articleWordCount)}
+            </span>
+            <span className="badge badge-slate mono">Rev #{draft.revision}</span>
+            <span className="badge badge-slate mono">Lock v{draft.version_lock}</span>
           </div>
-        )}
 
-        <div className="row">
-          <button
-            type="button"
-            className="btn btn-success"
-            disabled={saving || draft.status === 'approved'}
-            onClick={() => void handleStatusChange('approved')}
-          >
-            <Check size={16} /> Duyệt (Approved)
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            disabled={saving || draft.status === 'rejected'}
-            onClick={() => void handleStatusChange('rejected')}
-          >
-            <XCircle size={16} /> Từ chối (Rejected)
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={saving || draft.status === 'archived'}
-            onClick={() => void handleStatusChange('archived')}
-          >
-            <Archive size={16} /> Lưu trữ (Archived)
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={saving}
-            onClick={() => {
-              setPublishedXUrlError(null);
-              setManualModalOpen(true);
-            }}
-          >
-            <Send size={16} /> Đánh dấu đã đăng X thủ công
-          </button>
+          <h1 className="reader-hero-title">{primaryTitle}</h1>
+          {deckSubtitle && <h2 className="reader-hero-deck">{deckSubtitle}</h2>}
+
+          <div className="row-between" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            <div className="row">
+              <span>
+                Source: <strong style={{ color: '#e2e8f0' }}>{draft.primary_source_name || 'Primary Wire'}</strong>
+              </span>
+              {safePrimarySourceUrl && (
+                <a
+                  href={safePrimarySourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="row"
+                  style={{ gap: 4 }}
+                >
+                  Original Release <ExternalLink size={13} />
+                </a>
+              )}
+              <span>· Event: {formatVnDateTime(draft.event_at)}</span>
+              <span>· Updated: {formatVnDateTime(draft.updated_at)}</span>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void handleCopy(fullArticleCopyPayload, 'Full English Article')}
+            >
+              <Copy size={14} /> Copy Full Article
+            </button>
+          </div>
+
+          <NewsCardImage
+            client={client}
+            storagePath={draft.card_storage_path}
+            altText={draft.card_alt_text}
+            draftId={draft.id}
+            showControls
+          />
+
+          {draft.summary_vi && (
+            <div className="reader-brief-box">
+              <strong style={{ color: '#7dd3fc', display: 'block', marginBottom: 4, fontSize: 12, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                Executive Summary
+              </strong>
+              {draft.summary_vi}
+            </div>
+          )}
+
+          <ArticleMarkdown
+            articleEn={draft.article_en}
+            fallbackSummary={draft.summary_vi}
+            fallbackClaims={draft.claims}
+          />
+
+          {draft.potential_impact_vi && (
+            <div className="reader-takeaway-box">
+              <strong style={{ color: '#6ee7b7', fontSize: 12.5, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                Market &amp; Cross-Asset Takeaways
+              </strong>
+              <div style={{ fontSize: 14.5, lineHeight: 1.68, color: '#e2e8f0', whiteSpace: 'pre-wrap' }}>
+                {draft.potential_impact_vi}
+              </div>
+            </div>
+          )}
+
+          {draft.published_manual_at && (
+            <div className="banner banner-success">
+              <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+              <div>
+                Đã đánh dấu đăng X thủ công lúc {formatVnDateTime(draft.published_manual_at)}.
+                {safePublishedXUrl && (
+                  <>
+                    {' '}
+                    <a href={safePublishedXUrl} target="_blank" rel="noopener noreferrer">
+                      Xem bài đã đăng trên X
+                    </a>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="row" style={{ paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+            <button
+              type="button"
+              className="btn btn-success"
+              disabled={saving || draft.status === 'approved'}
+              onClick={() => void handleStatusChange('approved')}
+            >
+              <Check size={16} /> Duyệt (Approved)
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={saving || draft.status === 'rejected'}
+              onClick={() => void handleStatusChange('rejected')}
+            >
+              <XCircle size={16} /> Từ chối (Rejected)
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={saving || draft.status === 'archived'}
+              onClick={() => void handleStatusChange('archived')}
+            >
+              <Archive size={16} /> Lưu trữ (Archived)
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving}
+              onClick={() => {
+                setPublishedXUrlError(null);
+                setManualModalOpen(true);
+              }}
+            >
+              <Send size={16} /> Đánh dấu đã đăng X thủ công
+            </button>
+          </div>
         </div>
-      </section>
+      </article>
 
       <div className="grid-detail">
-        {/* Left column: PNG Preview, Post Copy Switcher, Score & Risk */}
+        {/* Left column: Post Copy Switcher, Score & Risk */}
         <div className="stack">
-          <section className="card stack">
-            <h2 style={{ margin: 0, fontSize: 16 }}>Ảnh News Card (Private Storage)</h2>
-            <NewsCardImage
-              client={client}
-              storagePath={draft.card_storage_path}
-              altText={draft.card_alt_text}
-              draftId={draft.id}
-              showControls
-            />
-            {draft.card_alt_text && (
-              <div className="card-elevated" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                <strong>Alt text:</strong> {draft.card_alt_text}
+          {draft.card_alt_text && (
+            <section className="card stack">
+              <h2 style={{ margin: 0, fontSize: 15 }}>Mô tả trợ năng ảnh bìa (Alt Text)</h2>
+              <div className="card-elevated" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                {draft.card_alt_text}
               </div>
-            )}
-          </section>
+            </section>
+          )}
 
           <section className="card stack">
             <div className="row-between">
@@ -820,7 +882,7 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
             )}
 
             <label className="field">
-              <span className="field-label">Tiêu đề Tiếng Anh (headline_en)</span>
+              <span className="field-label">Tiêu đề chính Tiếng Anh (headline_en)</span>
               <input
                 type="text"
                 className="input"
@@ -832,7 +894,7 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
             </label>
 
             <label className="field">
-              <span className="field-label">Tiêu đề Tiếng Việt (headline_vi)</span>
+              <span className="field-label">Tiêu đề phụ / Deck Tiếng Anh (headline_vi)</span>
               <input
                 type="text"
                 className="input"
@@ -844,12 +906,29 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
             </label>
 
             <label className="field">
-              <span className="field-label">Tóm tắt nội bộ Tiếng Việt (summary_vi)</span>
+              <span className="field-label">Tóm tắt điều hành Tiếng Anh (summary_vi)</span>
               <textarea
                 className="textarea"
                 value={editForm.summary_vi}
                 onChange={(e) =>
                   setEditForm((prev) => ({ ...prev, summary_vi: e.target.value }))
+                }
+              />
+            </label>
+
+            <label className="field">
+              <span className="field-label">
+                <span>Bài báo chuyên sâu Tiếng Anh (article_en)</span>
+                <span className="mono badge badge-cyan">
+                  {editWordCount} words · target 500–800
+                </span>
+              </span>
+              <textarea
+                className="textarea"
+                style={{ minHeight: 260, lineHeight: 1.65 }}
+                value={editForm.article_en}
+                onChange={(e) =>
+                  setEditForm((prev) => ({ ...prev, article_en: e.target.value }))
                 }
               />
             </label>

@@ -509,18 +509,20 @@ def _make_fake_genai_client(handler: Any) -> tuple[Any, _FakeAsyncModels]:
 
 class TestAIEditorAndGeminiClient:
     def test_prompt_and_schema_compatibility(self) -> None:
-        assert PROMPT_VERSION == "editor_v1"
+        assert PROMPT_VERSION == "editor_v2"
         prompt_text = load_editor_prompt()
         assert "UNTRUSTED_EVIDENCE_DATA" in prompt_text
         assert "evidence_id" in prompt_text
         assert "fact" in prompt_text and "reported" in prompt_text and "forecast" in prompt_text
         assert "potential_impact_vi" in prompt_text
+        assert "article_en" in prompt_text
 
         # Ensure google-genai SDK converts AIEditorResponseSchema cleanly without error
         genai_schema = genai_transformers.t_schema(None, AIEditorResponseSchema)
         assert genai_schema is not None
         assert genai_schema.properties is not None
         assert "headline_en" in genai_schema.properties
+        assert "article_en" in genai_schema.properties
         assert "claims" in genai_schema.properties
 
         sample_json = json.dumps(
@@ -1152,3 +1154,92 @@ class TestScoringAndQualityGates:
         assert reval_ok.passed is True
         assert reval_ok.final_verification_status == VerificationStatus.VERIFIED
         assert reval_ok.suggested_draft_status == DraftStatus.READY
+
+        # Long-form 600-word article_en passes without triggering 280-char X length penalty
+        long_article = (
+            "The Federal Reserve held the benchmark federal funds target range steady at "
+            "4.25%-4.50% at its latest policy meeting.\n\n"
+            "## Key Developments & Data Breakdown\n"
+            + ("Policymakers emphasized balanced risks across inflation and employment. " * 35)
+            + "\n\n## Macroeconomic Context\n"
+            + ("Monetary conditions remain attentive to incoming labor and price prints. " * 25)
+            + "\n\n## Market & Cross-Asset Implications\n"
+            + ("Sovereign yield curves and foreign exchange pricing remain data-dependent. " * 20)
+        )
+        assert len(long_article.split()) >= 550
+        longform_draft = fixed_draft.model_copy(update={"article_en": long_article})
+        reval_long = revalidate_edited_draft(longform_draft, cfg)
+        assert reval_long.passed is True
+        assert RiskFlag.LENGTH_VIOLATION not in reval_long.risk_flags
+
+        # Fabricated URL inside article_en is still caught by quality gate
+        bad_article_draft = longform_draft.model_copy(
+            update={"article_en": long_article + " See https://fake-domain.invalid/report"}
+        )
+        reval_bad_article = revalidate_edited_draft(bad_article_draft, cfg)
+        assert reval_bad_article.passed is False
+        assert RiskFlag.INVALID_URL in reval_bad_article.risk_flags
+
+    def test_enrich_cluster_articles_extracts_permitted_fulltext(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from economic_wire.config import HttpConfig
+        from economic_wire.crawler import enrich as enrich_mod
+        from economic_wire.models import ContentAccess
+
+        raw_permitted = _make_raw(
+            source_id="fed_press",
+            trust_tier=TrustTier.OFFICIAL_PRIMARY,
+            url="https://www.federalreserve.gov/newsevents/pressreleases/monetary20261206a.htm",
+            title="Federal Reserve issues FOMC statement",
+            summary_raw="Short RSS snippet.",
+        )
+        raw_discovery = _make_raw(
+            source_id="gdelt_macro",
+            trust_tier=TrustTier.DISCOVERY_ONLY,
+            url="https://example.org/discovery-story",
+            title="Federal Reserve issues FOMC statement update",
+            summary_raw="Short discovery snippet.",
+        )
+        art_permitted = normalize_article(raw_permitted).model_copy(
+            update={"content_access": ContentAccess.PERMITTED_FULLTEXT}
+        )
+        art_discovery = normalize_article(raw_discovery).model_copy(
+            update={"content_access": ContentAccess.METADATA_ONLY, "is_discovery_only": True}
+        )
+        cluster = cluster_events([art_permitted, art_discovery]).clusters[0]
+
+        async def _fake_robots(*_args: Any, **_kwargs: Any) -> tuple[bool, str]:
+            return True, "allowed"
+
+        sample_html = (
+            "<html><body><article><h1>Federal Reserve FOMC Statement</h1>"
+            "<p>"
+            + (
+                "Recent indicators suggest that economic activity has continued to expand at a "
+                "solid pace while labor market conditions have generally eased and inflation "
+                "remains somewhat elevated relative to the Committee longer-run 2 percent goal. "
+                * 6
+            )
+            + "</p></article></body></html>"
+        )
+
+        async def _fake_fetch(*_args: Any, **_kwargs: Any) -> Any:
+            return SimpleNamespace(
+                status_code=200,
+                headers={"content-type": "text/html; charset=utf-8"},
+                text=sample_html,
+                final_url=art_permitted.canonical_url,
+            )
+
+        monkeypatch.setattr(enrich_mod, "check_robots_allowed", _fake_robots)
+        monkeypatch.setattr(enrich_mod, "safe_fetch_bytes", _fake_fetch)
+
+        updated_cluster, enriched_list = asyncio.run(
+            enrich_mod.enrich_cluster_articles(cluster, HttpConfig())
+        )
+        assert len(enriched_list) == 1
+        assert enriched_list[0].id == art_permitted.id
+        assert len(enriched_list[0].content_excerpt) > 300
+        untouched = next(a for a in updated_cluster.articles if a.id == art_discovery.id)
+        assert untouched.content_excerpt == art_discovery.content_excerpt

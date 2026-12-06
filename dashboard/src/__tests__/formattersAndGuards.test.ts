@@ -74,6 +74,7 @@ describe('Draft validation & state transition guards', () => {
         headline_en: 'US CPI rises 0.3%',
         headline_vi: 'CPI Mỹ tăng 0.3%',
         summary_vi: 'Chỉ số giá tiêu dùng tăng nhẹ.',
+        article_en: 'Detailed macroeconomic feature body in English. '.repeat(60),
         potential_impact_vi: 'Fed có thể giữ nguyên lãi suất.',
         post_en: 'X'.repeat(290),
         post_vi: 'Bài ngắn',

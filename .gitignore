@@ -34,3 +34,4 @@ dashboard/.vite/
 Thumbs.db
 .vscode/
 .idea/
+supabase/.temp/
