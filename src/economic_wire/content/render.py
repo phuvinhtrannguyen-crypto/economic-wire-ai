@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import math
+import re
 import unicodedata
 from pathlib import Path
 
@@ -17,6 +18,12 @@ from economic_wire.content.templates import (
     TemplateTheme,
     get_topic_label,
     get_verification_badge,
+)
+from economic_wire.desks import (
+    TOPIC_LABELS_JA,
+    VERIFICATION_LABELS_JA,
+    contains_cjk,
+    get_country_desk,
 )
 from economic_wire.models import (
     CardRenderRequest,
@@ -33,6 +40,17 @@ _FONT_FILES = {
     "semibold": "BeVietnamPro-SemiBold.ttf",
     "bold": "BeVietnamPro-Bold.ttf",
 }
+_CJK_FONT_FILES = {
+    "regular": "MPLUS1p-Regular.ttf",
+    "medium": "MPLUS1p-Regular.ttf",
+    "semibold": "MPLUS1p-Bold.ttf",
+    "bold": "MPLUS1p-Bold.ttf",
+}
+_CJK_UNIT_RE = re.compile(
+    r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]"
+    r"[。、\uff0e\uff0c・\uff1a\uff1b\uff1f\uff01\uff09」』】\uff05%]*"
+    r"|[^\s\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]+"
+)
 _GLYPH_FALLBACKS: dict[str, str] = {
     "↑": "+",
     "↓": "-",
@@ -96,17 +114,26 @@ class VerifiedSeries(BaseModel):
 
 
 class _FontLoader:
-    """Cached Pillow TrueType loader backed by bundled OFL fonts."""
+    """Cached Pillow TrueType loader backed by bundled OFL Latin/VI & CJK fonts."""
 
-    def __init__(self, fonts_dir: Path | None = None) -> None:
+    def __init__(self, fonts_dir: Path | None = None, *, prefer_cjk: bool = False) -> None:
         self.fonts_dir = fonts_dir or DEFAULT_FONTS_DIR
-        self._cache: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
+        self.prefer_cjk = prefer_cjk
+        self._cache: dict[tuple[str, int, bool], ImageFont.FreeTypeFont] = {}
 
-    def get(self, weight: str, size: int) -> ImageFont.FreeTypeFont:
-        key = (weight, max(10, size))
+    def get(self, weight: str, size: int, *, cjk: bool | None = None) -> ImageFont.FreeTypeFont:
+        use_cjk = self.prefer_cjk if cjk is None else cjk
+        key = (weight, max(10, size), use_cjk)
         cached = self._cache.get(key)
         if cached is not None:
             return cached
+        if use_cjk:
+            cjk_name = _CJK_FONT_FILES.get(weight, _CJK_FONT_FILES["regular"])
+            cjk_path = self.fonts_dir / cjk_name
+            if cjk_path.is_file():
+                font = ImageFont.truetype(str(cjk_path), key[1])
+                self._cache[key] = font
+                return font
         filename = _FONT_FILES.get(weight, _FONT_FILES["regular"])
         font_path = self.fonts_dir / filename
         if not font_path.is_file():
@@ -184,6 +211,23 @@ def _truncate_single_line(
     return ("".join(acc) + ellipsis) if acc else ""
 
 
+def _tokenize_wrappable(clean: str) -> list[tuple[str, bool]]:
+    """Split text into wrappable `(token, is_cjk)` units so CJK wraps cleanly without spaces."""
+    units: list[tuple[str, bool]] = []
+    for match in _CJK_UNIT_RE.finditer(clean):
+        tok = match.group(0)
+        units.append((tok, contains_cjk(tok)))
+    return units
+
+
+def _join_unit(current: str, cur_was_cjk: bool, unit: str, unit_is_cjk: bool) -> str:
+    if not current:
+        return unit
+    if cur_was_cjk or unit_is_cjk:
+        return f"{current}{unit}"
+    return f"{current} {unit}"
+
+
 def _wrap_text_to_box(
     draw: ImageDraw.ImageDraw,
     text: str,
@@ -197,28 +241,31 @@ def _wrap_text_to_box(
     max_lines: int,
     line_spacing_ratio: float = 1.22,
 ) -> tuple[list[str], ImageFont.FreeTypeFont, int]:
-    """Wrap text and shrink font size until it fits inside `(max_width, max_height)`."""
+    """Wrap Latin/VI words and Japanese CJK characters to fit `(max_width, max_height)`."""
     for size in range(start_size, min_size - 1, -2):
         font = loader.get(weight, size)
         clean = _sanitize_text_for_font(text, font)
         if not clean:
             return [], font, int(size * line_spacing_ratio)
 
-        words = clean.split(" ")
+        units = _tokenize_wrappable(clean)
         lines: list[str] = []
         current = ""
+        cur_cjk = False
         overflowed_word = False
 
-        for word in words:
-            cand = f"{current} {word}".strip() if current else word
+        for unit, is_cjk in units:
+            cand = _join_unit(current, cur_cjk, unit, is_cjk)
             cw, _ = _text_size(draw, cand, font)
             if cw <= max_width:
                 current = cand
+                cur_cjk = is_cjk
             else:
                 if current:
                     lines.append(current)
-                    current = word
-                    ww, _ = _text_size(draw, word, font)
+                    current = unit
+                    cur_cjk = is_cjk
+                    ww, _ = _text_size(draw, unit, font)
                     if ww > max_width:
                         overflowed_word = True
                         break
@@ -237,33 +284,39 @@ def _wrap_text_to_box(
     clean = _sanitize_text_for_font(text, font)
     line_height = max(14, round(min_size * line_spacing_ratio))
     allowed_lines = max(1, min(max_lines, max_height // line_height))
-    words = clean.split(" ")
+    units = _tokenize_wrappable(clean)
     lines = []
     current = ""
+    cur_cjk = False
     idx = 0
-    while idx < len(words):
-        word = words[idx]
-        cand = f"{current} {word}".strip() if current else word
+    while idx < len(units):
+        unit, is_cjk = units[idx]
+        cand = _join_unit(current, cur_cjk, unit, is_cjk)
         cw, _ = _text_size(draw, cand, font)
         if cw <= max_width:
             current = cand
+            cur_cjk = is_cjk
             idx += 1
         else:
             if current:
                 lines.append(current)
                 current = ""
+                cur_cjk = False
                 if len(lines) >= allowed_lines:
                     break
             else:
-                lines.append(_truncate_single_line(draw, word, font, max_width))
+                lines.append(_truncate_single_line(draw, unit, font, max_width))
                 idx += 1
                 if len(lines) >= allowed_lines:
                     break
     if current and len(lines) < allowed_lines:
         lines.append(current)
 
-    if len(lines) == allowed_lines and idx < len(words):
-        remaining = f"{lines[-1]} {' '.join(words[idx:])}".strip()
+    if len(lines) == allowed_lines and idx < len(units):
+        tail = "".join(
+            u if cjk else f" {u}" for u, cjk in units[idx:]
+        ).strip()
+        remaining = _join_unit(lines[-1], contains_cjk(lines[-1]), tail, contains_cjk(tail))
         lines[-1] = _truncate_single_line(draw, remaining, font, max_width)
     elif len(lines) > allowed_lines:
         lines = lines[:allowed_lines]
@@ -597,7 +650,10 @@ def render_card(
 ) -> CardRenderResult:
     """Render a `1200 x 675` magazine-grade cover PNG without overflow or fake charts."""
     theme = TEMPLATE_THEMES[request.template]
-    loader = _FontLoader(fonts_dir)
+    use_cjk = request.article_language.lower() in {"ja", "zh", "ko"} or contains_cjk(
+        f"{request.headline}{request.subtitle}{''.join(request.bullet_points)}"
+    )
+    loader = _FontLoader(fonts_dir, prefer_cjk=use_cjk)
     width, height = request.width, request.height
 
     primary_glow, secondary_glow = _TOPIC_AMBIENT.get(request.topic, _TOPIC_AMBIENT[Topic.OTHER])
@@ -641,19 +697,44 @@ def render_card(
     # 3. Magazine Masthead Header
     header_y = pad_outer_y + 28
     _draw_brand_emblem(draw, content_x, header_y, 40, accent)
-    brand_font = loader.get("bold", 21)
-    brand_str = _truncate_single_line(draw, request.brand_name.upper(), brand_font, 320)
+    brand_font = loader.get("bold", 20, cjk=False)
+    brand_str = _truncate_single_line(draw, request.brand_name.upper(), brand_font, 250)
     draw.text(
-        (content_x + 52, header_y + 8),
+        (content_x + 52, header_y + 9),
         brand_str,
         font=brand_font,
         fill=(*Palette.TEXT_PRIMARY, 255),
     )
+    brand_w, _ = _text_size(draw, brand_str, brand_font)
 
+    desk = get_country_desk(request.region)
     pill_font = loader.get("semibold", 13)
-    topic_label = get_topic_label(request.topic, request.language)
-    ver_label, ver_bg, ver_fg = get_verification_badge(
-        request.verification_badge, request.language
+    if request.region and request.region.upper() != "GLOBAL":
+        _draw_pill_rgba(
+            draw,
+            content_x + 64 + brand_w,
+            header_y + 4,
+            desk.card_desk_label,
+            pill_font,
+            bg=(15, 23, 42, 220),
+            fg=Palette.TEXT_PRIMARY,
+            border=(*secondary_glow, 165),
+            pad_x=12,
+            pad_y=8,
+            max_width=210,
+        )
+
+    is_ja = request.article_language.lower() == "ja"
+    topic_label = (
+        TOPIC_LABELS_JA.get(request.topic, "マクロ経済")
+        if is_ja
+        else get_topic_label(request.topic, request.language)
+    )
+    _, ver_bg, ver_fg = get_verification_badge(request.verification_badge, request.language)
+    ver_label = (
+        VERIFICATION_LABELS_JA.get(request.verification_badge, "検証済み")
+        if is_ja
+        else get_verification_badge(request.verification_badge, request.language)[0]
     )
     meta_label = request.read_time_label.strip() or (
         theme.badge_label_vi

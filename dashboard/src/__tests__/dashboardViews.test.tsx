@@ -15,6 +15,8 @@ function makeMockDraft(overrides: Partial<DraftRow> = {}): DraftRow {
     status: 'ready',
     verification_status: 'verified',
     topic: 'inflation',
+    region: 'US',
+    article_language: 'en',
     headline_en: 'US CPI increases 0.3% in November',
     headline_vi: 'Lạm phát CPI Mỹ tháng 11 tăng 0.3% <script>alert(1)</script>',
     summary_vi: 'Consumer prices matched consensus expectations in November.',
@@ -463,6 +465,8 @@ describe('Dashboard Views & Guards', () => {
     // Navigate to Inbox
     await user.click(screen.getAllByRole('link', { name: /Hộp tin/i })[0]!);
     expect(await screen.findByText(/Hộp tin kinh tế/i)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Việt Nam · Tiếng Việt/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Nhật Bản · 日本語/i })).toBeInTheDocument();
     expect(await screen.findByText(/1 nhóm nguồn độc lập/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Copy EN/i })).toBeInTheDocument();
 

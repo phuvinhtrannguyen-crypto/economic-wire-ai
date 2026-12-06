@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from economic_wire.desks import get_headings_for_language
 from economic_wire.models import (
     AIEditorOutput,
     Claim,
@@ -67,51 +68,55 @@ class ImportanceComponentsSchema(BaseModel):
 class AIEditorResponseSchema(BaseModel):
     """Gemini-compatible structured JSON schema matching SPEC 7.2."""
 
+    article_language: str = Field(
+        default="en",
+        description="Target output language code from CLUSTER_METADATA ('en', 'vi', or 'ja').",
+    )
     headline_en: str = Field(
         min_length=1,
-        description="Primary authoritative financial headline in 100% English.",
+        description="Primary authoritative financial headline in the target_language.",
     )
     headline_vi: str = Field(
         min_length=1,
-        description="Secondary editorial subheadline / deck in 100% English.",
+        description="Secondary editorial subheadline / deck in the target_language.",
     )
     summary_vi: str = Field(
         min_length=1,
-        description="Concise 2-3 sentence executive summary in 100% English.",
+        description="Concise 2-3 sentence executive summary in the target_language.",
     )
     article_en: str = Field(
         default="",
         description=(
-            "Executive Lead opening of the feature article: 2 full, detailed paragraphs "
-            "(~150-180 words in 100% English, no Markdown heading)."
+            "Executive Lead opening of the feature article: 2-3 full paragraphs "
+            "in the target_language (no Markdown heading)."
         ),
     )
     section_data_breakdown: str = Field(
         default="",
         description=(
-            "Detailed body for 'Key Developments & Data Breakdown': 2-3 full paragraphs "
-            "(~160-200 words in 100% English, no ## heading line)."
+            "Detailed body for 'Key Developments & Data Breakdown': 3 full paragraphs "
+            "in the target_language (no ## heading line)."
         ),
     )
     section_macro_context: str = Field(
         default="",
         description=(
             "Detailed body for 'Macroeconomic Context': 3 full paragraphs "
-            "(~150-180 words in 100% English, no ## heading line)."
+            "in the target_language (no ## heading line)."
         ),
     )
     section_policy_dynamics: str = Field(
         default="",
         description=(
             "Detailed body for 'Policy & Institutional Dynamics': 2-3 full paragraphs "
-            "(~130-160 words in 100% English, no ## heading line)."
+            "in the target_language (no ## heading line)."
         ),
     )
     section_market_implications: str = Field(
         default="",
         description=(
-            "Detailed body for 'Market & Cross-Asset Implications': 2 full paragraphs "
-            "(~140-180 words in 100% English, no ## heading line)."
+            "Detailed body for 'Market & Cross-Asset Implications': 2-3 full paragraphs "
+            "in the target_language (no ## heading line)."
         ),
     )
     topic: Topic
@@ -153,18 +158,19 @@ class AIEditorResponseSchema(BaseModel):
         sec_market = _clean_section(self.section_market_implications)
         lead_text = self.article_en.strip()
 
+        h1, h2, h3, h4 = get_headings_for_language(self.article_language)
         if sec_data or sec_macro or sec_policy or sec_market:
             blocks: list[str] = []
             if lead_text:
                 blocks.append(lead_text)
             if sec_data:
-                blocks.append(f"## Key Developments & Data Breakdown\n{sec_data}")
+                blocks.append(f"## {h1}\n{sec_data}")
             if sec_macro:
-                blocks.append(f"## Macroeconomic Context\n{sec_macro}")
+                blocks.append(f"## {h2}\n{sec_macro}")
             if sec_policy:
-                blocks.append(f"## Policy & Institutional Dynamics\n{sec_policy}")
+                blocks.append(f"## {h3}\n{sec_policy}")
             if sec_market:
-                blocks.append(f"## Market & Cross-Asset Implications\n{sec_market}")
+                blocks.append(f"## {h4}\n{sec_market}")
             assembled_article = "\n\n".join(blocks)
         else:
             assembled_article = lead_text

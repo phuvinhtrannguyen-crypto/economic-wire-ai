@@ -11,7 +11,7 @@ import {
   Search,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { countArticleWords, formatReadTimeBadge } from '../components/ArticleMarkdown';
+import { countArticleUnits, formatReadTimeBadge } from '../components/ArticleMarkdown';
 import { NewsCardImage } from '../components/NewsCardImage';
 import {
   DraftStatusBadge,
@@ -28,9 +28,11 @@ import type {
 } from '../types/database';
 import { copyTextToClipboard } from '../utils/clipboard';
 import {
+  COUNTRY_DESKS,
   countIndependentSources,
   DRAFT_STATUS_LABELS,
   formatVnDateTime,
+  getCountryBadgeLabel,
   getTopicLabel,
   sanitizeSearchQuery,
   TOPIC_LABELS,
@@ -72,6 +74,8 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
 
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
+  const [region, setRegion] = useState<string>('');
+  const [regionCounts, setRegionCounts] = useState<Record<string, number>>({});
   const [topic, setTopic] = useState<'' | Topic>('');
   const [minScore, setMinScore] = useState<number>(0);
   const [timeRange, setTimeRange] = useState<TimeRangeOption>('all');
@@ -84,12 +88,21 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
   useEffect(() => {
     let active = true;
     void (async () => {
-      const { data } = await client
-        .from('sources')
-        .select('id, name')
-        .order('name', { ascending: true });
-      if (active && data) {
-        setSources(data as Pick<SourceRow, 'id' | 'name'>[]);
+      const [srcRes, regRes] = await Promise.all([
+        client.from('sources').select('id, name').order('name', { ascending: true }),
+        client.from('drafts').select('region'),
+      ]);
+      if (!active) return;
+      if (srcRes.data) {
+        setSources(srcRes.data as Pick<SourceRow, 'id' | 'name'>[]);
+      }
+      if (Array.isArray(regRes.data)) {
+        const counts: Record<string, number> = {};
+        for (const r of regRes.data as Array<{ region?: string }>) {
+          const code = (r.region ?? 'GLOBAL').toUpperCase();
+          counts[code] = (counts[code] ?? 0) + 1;
+        }
+        setRegionCounts(counts);
       }
     })();
     return () => {
@@ -103,6 +116,7 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
     try {
       let query = client.from('drafts').select('*', { count: 'exact' });
 
+      if (region) query = query.eq('region', region);
       if (topic) query = query.eq('topic', topic);
       if (minScore > 0) query = query.gte('total_score', minScore);
       if (verificationStatus) query = query.eq('verification_status', verificationStatus);
@@ -150,6 +164,7 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
     minScore,
     onDataLoaded,
     page,
+    region,
     reviewStatus,
     sortBy,
     sourceName,
@@ -185,6 +200,7 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
   const resetFilters = () => {
     setSearchInput('');
     setAppliedSearch('');
+    setRegion('');
     setTopic('');
     setMinScore(0);
     setTimeRange('all');
@@ -215,6 +231,50 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
           Làm mới
         </button>
       </div>
+
+      <section className="card stack" aria-label="Chuyên mục quốc gia">
+        <div className="row-between">
+          <strong style={{ fontSize: 13.5, color: '#e2e8f0' }}>
+            Chuyên mục Quốc gia &amp; Ngôn ngữ bản địa
+          </strong>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            Mỗi quốc gia tự động biên tập bằng ngôn ngữ riêng để dễ kiểm duyệt
+          </span>
+        </div>
+
+        <div className="tab-bar" role="tablist" aria-label="Lọc theo quốc gia">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={region === ''}
+            className={`tab-btn ${region === '' ? 'active' : ''}`}
+            onClick={() => {
+              setRegion('');
+              setPage(1);
+            }}
+          >
+            🌐 Tất cả quốc gia ({Object.values(regionCounts).reduce((a, b) => a + b, 0) || totalCount})
+          </button>
+          {COUNTRY_DESKS.map((desk) => {
+            const c = regionCounts[desk.code] ?? 0;
+            return (
+              <button
+                key={desk.code}
+                type="button"
+                role="tab"
+                aria-selected={region === desk.code}
+                className={`tab-btn ${region === desk.code ? 'active' : ''}`}
+                onClick={() => {
+                  setRegion(desk.code);
+                  setPage(1);
+                }}
+              >
+                {desk.flag} {desk.labelVi} · {desk.nativeLangLabel} ({c})
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       <section className="card stack" aria-label="Bộ lọc hộp tin">
         <form className="row" onSubmit={handleApplySearch}>
@@ -403,8 +463,12 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
         <div className="grid-2">
           {drafts.map((draft) => {
             const sourceGroups = countIndependentSources(draft.evidence_items);
-            const wordCount = countArticleWords(draft.article_en);
-            const readBadge = formatReadTimeBadge(wordCount);
+            const units = countArticleUnits(draft.article_en, draft.article_language);
+            const readBadge = formatReadTimeBadge(
+              units.count,
+              draft.article_language,
+              units.isChars,
+            );
             const primaryHeadline = draft.headline_en || draft.headline_vi;
             const secondaryDeck =
               draft.headline_vi && draft.headline_vi !== primaryHeadline
@@ -424,6 +488,9 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
                 </Link>
 
                 <div className="row">
+                  <span className="badge badge-emerald">
+                    {getCountryBadgeLabel(draft.region, draft.article_language)}
+                  </span>
                   <ScoreBadge score={draft.total_score} isBreaking={draft.is_breaking} />
                   <VerificationBadge status={draft.verification_status} />
                   <DraftStatusBadge status={draft.status} />

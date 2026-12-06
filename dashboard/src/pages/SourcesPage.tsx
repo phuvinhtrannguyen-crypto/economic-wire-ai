@@ -13,7 +13,9 @@ import { useToast } from '../components/ToastProvider';
 import { recordAdminAuditLog } from '../lib/audit';
 import type { AuditStatus, SourceRow, SourceType, TrustTier } from '../types/database';
 import {
+  COUNTRY_DESKS,
   formatVnDateTime,
+  getCountryBadgeLabel,
   getTopicLabel,
   sanitizeExternalUrl,
   sanitizeLogText,
@@ -34,6 +36,7 @@ export function SourcesPage({ client, userId, onDataLoaded }: SourcesPageProps) 
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   const [searchText, setSearchText] = useState('');
+  const [filterRegion, setFilterRegion] = useState<string>('');
   const [filterType, setFilterType] = useState<'' | SourceType>('');
   const [filterTier, setFilterTier] = useState<'' | TrustTier>('');
   const [filterAudit, setFilterAudit] = useState<'' | AuditStatus>('');
@@ -103,6 +106,7 @@ export function SourcesPage({ client, userId, onDataLoaded }: SourcesPageProps) 
   const filteredSources = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     return sources.filter((src) => {
+      if (filterRegion && src.region.toUpperCase() !== filterRegion) return false;
       if (filterType && src.source_type !== filterType) return false;
       if (filterTier && src.trust_tier !== filterTier) return false;
       if (filterAudit && src.audit_status !== filterAudit) return false;
@@ -117,7 +121,7 @@ export function SourcesPage({ client, userId, onDataLoaded }: SourcesPageProps) 
       }
       return true;
     });
-  }, [filterAudit, filterTier, filterType, onlyFailing, searchText, sources]);
+  }, [filterAudit, filterRegion, filterTier, filterType, onlyFailing, searchText, sources]);
 
   return (
     <div className="stack">
@@ -147,6 +151,33 @@ export function SourcesPage({ client, userId, onDataLoaded }: SourcesPageProps) 
       </div>
 
       <section className="card stack">
+        <div className="tab-bar" role="tablist" aria-label="Lọc nguồn theo quốc gia">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filterRegion === ''}
+            className={`tab-btn ${filterRegion === '' ? 'active' : ''}`}
+            onClick={() => setFilterRegion('')}
+          >
+            🌐 Tất cả ({sources.length})
+          </button>
+          {COUNTRY_DESKS.map((desk) => {
+            const cnt = sources.filter((s) => s.region.toUpperCase() === desk.code).length;
+            return (
+              <button
+                key={desk.code}
+                type="button"
+                role="tab"
+                aria-selected={filterRegion === desk.code}
+                className={`tab-btn ${filterRegion === desk.code ? 'active' : ''}`}
+                onClick={() => setFilterRegion(desk.code)}
+              >
+                {desk.flag} {desk.labelVi} ({cnt})
+              </button>
+            );
+          })}
+        </div>
+
         <div className="grid-2" style={{ gap: 10 }}>
           <label className="field">
             <span className="field-label">Tìm tên hoặc ID nguồn</span>
@@ -261,8 +292,8 @@ export function SourcesPage({ client, userId, onDataLoaded }: SourcesPageProps) 
                       </span>
                       <TrustTierBadge tier={src.trust_tier} />
                       <AuditStatusBadge status={src.audit_status} />
-                      <span className="badge badge-slate">
-                        {src.language.toUpperCase()} · {src.region}
+                      <span className="badge badge-emerald">
+                        {getCountryBadgeLabel(src.region, src.language)}
                       </span>
                     </div>
                   </div>

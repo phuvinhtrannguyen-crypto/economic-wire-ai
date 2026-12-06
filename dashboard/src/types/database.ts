@@ -124,6 +124,8 @@ export interface DraftRow {
   status: DraftStatus;
   verification_status: VerificationStatus;
   topic: Topic;
+  region?: string;
+  article_language?: string;
   headline_en: string;
   headline_vi: string;
   summary_vi: string;

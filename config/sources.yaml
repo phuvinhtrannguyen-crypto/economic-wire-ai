@@ -193,7 +193,7 @@ sources:
     trust_tier: "official_primary"
     enabled: true
     audit_status: "passed"
-    max_items_per_run: 25
+    max_items_per_run: 8
     rate_limit:
       requests_per_minute: 10
       min_interval_seconds: 6.0
@@ -434,3 +434,111 @@ sources:
     content_access: "metadata_only"
     attribution: "Google News RSS (Discovery Only)"
     notes: "Audited 2026-12-06: HTTP 200 (application/xml), 25 items, newest 2026-12-06T11:21Z. Discovery only; never treat as standalone verified proof."
+
+  - id: "boj_whatsnew_ja"
+    name: "日本銀行 (Bank of Japan) — 新着情報"
+    type: "rss"
+    url: "https://www.boj.or.jp/rss/whatsnew.xml"
+    language: "ja"
+    region: "JP"
+    topics: ["monetary_policy", "fx", "inflation", "gdp"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 20
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "permitted_fulltext"
+    attribution: "日本銀行 (Bank of Japan)"
+    notes: "Audited 2026-12-06: HTTP 200, robots.txt allowed, 62 native Japanese items."
+
+  - id: "nhk_business_ja"
+    name: "NHKニュース — 経済 (Economy & Business)"
+    type: "rss"
+    url: "https://www.nhk.or.jp/rss/news/cat5.xml"
+    language: "ja"
+    region: "JP"
+    topics: ["monetary_policy", "inflation", "gdp", "fx", "equities", "corporate"]
+    trust_tier: "reputable_media"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "metadata_only"
+    attribution: "NHK"
+    notes: "Audited 2026-12-06: HTTP 200, robots.txt allowed, 95 native Japanese economy items."
+
+  - id: "toyokeizai_ja"
+    name: "東洋経済オンライン (Toyo Keizai)"
+    type: "rss"
+    url: "https://toyokeizai.net/list/feed/rss"
+    language: "ja"
+    region: "JP"
+    topics: ["equities", "corporate", "gdp", "monetary_policy", "fx"]
+    trust_tier: "reputable_media"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 20
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "metadata_only"
+    attribution: "東洋経済新報社"
+    notes: "Audited 2026-12-06: HTTP 200, robots.txt allowed, 20 native Japanese business items."
+
+  - id: "tuoitre_kinhdoanh"
+    name: "Tuổi Trẻ — Kinh doanh"
+    type: "rss"
+    url: "https://tuoitre.vn/rss/kinh-doanh.rss"
+    language: "vi"
+    region: "VN"
+    topics: ["gdp", "inflation", "fx", "gold", "equities", "trade"]
+    trust_tier: "reputable_media"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "metadata_only"
+    attribution: "Báo Tuổi Trẻ"
+    notes: "Audited 2026-12-06: HTTP 200, robots.txt allowed, 50 Vietnamese economic items."
+
+  - id: "thanhnien_kinhte"
+    name: "Thanh Niên — Kinh tế"
+    type: "rss"
+    url: "https://thanhnien.vn/rss/kinh-te.rss"
+    language: "vi"
+    region: "VN"
+    topics: ["gdp", "inflation", "fx", "gold", "trade", "corporate"]
+    trust_tier: "reputable_media"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "metadata_only"
+    attribution: "Báo Thanh Niên"
+    notes: "Audited 2026-12-06: HTTP 200, robots.txt allowed, 50 Vietnamese economic items."
+
+  - id: "bbc_business_uk"
+    name: "BBC News — Business & UK Economy"
+    type: "rss"
+    url: "https://feeds.bbci.co.uk/news/business/rss.xml"
+    language: "en"
+    region: "UK"
+    topics: ["monetary_policy", "inflation", "jobs", "gdp", "equities", "corporate"]
+    trust_tier: "reputable_media"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 12
+      min_interval_seconds: 5.0
+    content_access: "metadata_only"
+    attribution: "BBC News"
+    notes: "Audited 2026-12-06: HTTP 200, robots.txt allowed, 54 UK & international business items."

@@ -1,20 +1,53 @@
 import type { ReactNode } from 'react';
 import type { ClaimItem } from '../types/database';
 
-export function countArticleWords(text: string | null | undefined): number {
-  if (!text) return 0;
+const CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/;
+
+export function isCjkText(text: string | null | undefined, lang?: string | null): boolean {
+  const code = (lang ?? '').trim().toLowerCase();
+  if (code === 'ja' || code === 'zh' || code === 'ko') return true;
+  return Boolean(text && CJK_RE.test(text));
+}
+
+export function countArticleUnits(
+  text: string | null | undefined,
+  articleLanguage?: string | null,
+): { count: number; isChars: boolean } {
+  if (!text) return { count: 0, isChars: false };
   const cleaned = text
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*/g, '')
     .trim();
-  if (!cleaned) return 0;
-  return cleaned.split(/\s+/).filter(Boolean).length;
+  if (!cleaned) return { count: 0, isChars: false };
+  if (isCjkText(cleaned, articleLanguage)) {
+    const chars = cleaned.replace(/\s+/g, '').length;
+    return { count: chars, isChars: true };
+  }
+  return { count: cleaned.split(/\s+/).filter(Boolean).length, isChars: false };
 }
 
-export function formatReadTimeBadge(wordCount: number): string {
-  if (wordCount <= 0) return 'Quick Brief';
-  const mins = Math.max(1, Math.round(wordCount / 220));
-  return `${mins} min read · ${wordCount} words`;
+export function countArticleWords(text: string | null | undefined): number {
+  return countArticleUnits(text).count;
+}
+
+export function formatReadTimeBadge(
+  wordOrCharCount: number,
+  articleLanguage?: string | null,
+  isChars = false,
+): string {
+  const lang = (articleLanguage ?? 'en').trim().toLowerCase();
+  if (wordOrCharCount <= 0) {
+    return lang === 'vi' ? 'Bản tin nhanh' : lang === 'ja' ? '速報ブリーフ' : 'Quick Brief';
+  }
+  if (isChars || lang === 'ja') {
+    const mins = Math.max(1, Math.round(wordOrCharCount / 550));
+    return `読了 ${mins}分 · ${wordOrCharCount}文字`;
+  }
+  const mins = Math.max(1, Math.round(wordOrCharCount / 220));
+  if (lang === 'vi') {
+    return `${mins} phút đọc · ${wordOrCharCount} từ`;
+  }
+  return `${mins} min read · ${wordOrCharCount} words`;
 }
 
 function renderInlineBold(text: string): ReactNode[] {

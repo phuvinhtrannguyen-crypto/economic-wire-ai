@@ -181,6 +181,51 @@ export const RISK_FLAG_LABELS: Record<string, string> = {
   stale_news: 'Tin cũ ngoài cửa sổ mới',
 };
 
+export interface CountryDeskMeta {
+  code: string;
+  flag: string;
+  labelVi: string;
+  nativeLangLabel: string;
+  langCode: string;
+}
+
+export const COUNTRY_DESKS: readonly CountryDeskMeta[] = [
+  { code: 'VN', flag: '🇻🇳', labelVi: 'Việt Nam', nativeLangLabel: 'Tiếng Việt', langCode: 'vi' },
+  { code: 'US', flag: '🇺🇸', labelVi: 'Mỹ (US)', nativeLangLabel: 'English', langCode: 'en' },
+  { code: 'JP', flag: '🇯🇵', labelVi: 'Nhật Bản', nativeLangLabel: '日本語', langCode: 'ja' },
+  { code: 'EU', flag: '🇪🇺', labelVi: 'Châu Âu (EU)', nativeLangLabel: 'English', langCode: 'en' },
+  { code: 'UK', flag: '🇬🇧', labelVi: 'Anh (UK)', nativeLangLabel: 'English', langCode: 'en' },
+  { code: 'GLOBAL', flag: '🌍', labelVi: 'Quốc tế', nativeLangLabel: 'English', langCode: 'en' },
+];
+
+export function getCountryDeskMeta(region: string | null | undefined): CountryDeskMeta {
+  const norm = (region ?? 'GLOBAL').trim().toUpperCase() || 'GLOBAL';
+  return (
+    COUNTRY_DESKS.find((d) => d.code === norm) ?? {
+      code: norm,
+      flag: '🌐',
+      labelVi: norm,
+      nativeLangLabel: 'English',
+      langCode: 'en',
+    }
+  );
+}
+
+export function getCountryBadgeLabel(
+  region: string | null | undefined,
+  articleLanguage?: string | null,
+): string {
+  const meta = getCountryDeskMeta(region);
+  const lang = (articleLanguage ?? meta.langCode).toLowerCase();
+  const langDisplay =
+    lang === 'vi'
+      ? 'Tiếng Việt'
+      : lang === 'ja'
+        ? '日本語'
+        : meta.nativeLangLabel;
+  return `${meta.flag} ${meta.labelVi} · ${langDisplay}`;
+}
+
 export function getTopicLabel(topic: string): string {
   return TOPIC_LABELS[topic as Topic] ?? topic;
 }

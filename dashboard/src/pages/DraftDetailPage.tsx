@@ -21,7 +21,7 @@ import {
 import { Link, useParams } from 'react-router-dom';
 import {
   ArticleMarkdown,
-  countArticleWords,
+  countArticleUnits,
   formatReadTimeBadge,
 } from '../components/ArticleMarkdown';
 import { NewsCardImage } from '../components/NewsCardImage';
@@ -43,6 +43,7 @@ import {
 } from '../utils/draftValidation';
 import {
   formatVnDateTime,
+  getCountryBadgeLabel,
   getRiskFlagLabel,
   getTopicLabel,
   sanitizeExternalUrl,
@@ -378,8 +379,21 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
   const bilingualLength = measureXWeightedLength(bilingualText);
   const safePrimarySourceUrl = sanitizeExternalUrl(draft.primary_source_url);
   const safePublishedXUrl = sanitizeExternalUrl(draft.published_x_url);
-  const articleWordCount = countArticleWords(draft.article_en);
-  const editWordCount = countArticleWords(editForm.article_en);
+  const articleUnits = countArticleUnits(draft.article_en, draft.article_language);
+  const editUnits = countArticleUnits(editForm.article_en, draft.article_language);
+  const langCode = (draft.article_language ?? 'en').toLowerCase();
+  const execSummaryTitle =
+    langCode === 'ja'
+      ? 'エグゼクティブ・サマリー'
+      : langCode === 'vi'
+        ? 'Tóm tắt điều hành'
+        : 'Executive Summary';
+  const takeawayTitle =
+    langCode === 'ja'
+      ? '市場・クロスアセットへの示唆'
+      : langCode === 'vi'
+        ? 'Tác động liên thị trường'
+        : 'Market & Cross-Asset Takeaways';
   const primaryTitle = draft.headline_en || draft.headline_vi;
   const deckSubtitle =
     draft.headline_vi && draft.headline_vi !== primaryTitle ? draft.headline_vi : '';
@@ -432,12 +446,16 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
       <article className="reader-shell" aria-label="Magazine Article Reader">
         <div className="reader-inner">
           <div className="row">
+            <span className="badge badge-emerald">
+              {getCountryBadgeLabel(draft.region, draft.article_language)}
+            </span>
             <ScoreBadge score={draft.total_score} isBreaking={draft.is_breaking} />
             <VerificationBadge status={draft.verification_status} />
             <DraftStatusBadge status={draft.status} />
             <span className="badge badge-slate">{getTopicLabel(draft.topic)}</span>
             <span className="badge badge-cyan mono">
-              <BookOpen size={12} /> {formatReadTimeBadge(articleWordCount)}
+              <BookOpen size={12} />{' '}
+              {formatReadTimeBadge(articleUnits.count, draft.article_language, articleUnits.isChars)}
             </span>
             <span className="badge badge-slate mono">Rev #{draft.revision}</span>
             <span className="badge badge-slate mono">Lock v{draft.version_lock}</span>
@@ -486,7 +504,7 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
           {draft.summary_vi && (
             <div className="reader-brief-box">
               <strong style={{ color: '#7dd3fc', display: 'block', marginBottom: 4, fontSize: 12, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                Executive Summary
+                {execSummaryTitle}
               </strong>
               {draft.summary_vi}
             </div>
@@ -501,7 +519,7 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
           {draft.potential_impact_vi && (
             <div className="reader-takeaway-box">
               <strong style={{ color: '#6ee7b7', fontSize: 12.5, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                Market &amp; Cross-Asset Takeaways
+                {takeawayTitle}
               </strong>
               <div style={{ fontSize: 14.5, lineHeight: 1.68, color: '#e2e8f0', whiteSpace: 'pre-wrap' }}>
                 {draft.potential_impact_vi}
@@ -918,9 +936,9 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
 
             <label className="field">
               <span className="field-label">
-                <span>Bài báo chuyên sâu Tiếng Anh (article_en)</span>
+                <span>Bài báo chuyên sâu theo ngôn ngữ quốc gia (article_en)</span>
                 <span className="mono badge badge-cyan">
-                  {editWordCount} words · target 500–800
+                  {editUnits.isChars ? `${editUnits.count} chars` : `${editUnits.count} words`}
                 </span>
               </span>
               <textarea

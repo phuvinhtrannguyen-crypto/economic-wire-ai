@@ -380,6 +380,8 @@ def _draft_to_row(draft: DraftRecord) -> dict[str, Any]:
         "status": draft.status.value,
         "verification_status": draft.verification_status.value,
         "topic": draft.topic.value,
+        "region": draft.region,
+        "article_language": draft.article_language,
         "headline_en": draft.headline_en,
         "headline_vi": draft.headline_vi,
         "summary_vi": draft.summary_vi,
@@ -427,6 +429,8 @@ def _row_to_draft(row: Mapping[str, Any]) -> DraftRecord:
             str(row.get("verification_status") or VerificationStatus.NEEDS_REVIEW.value)
         ),
         topic=Topic(str(row.get("topic") or Topic.OTHER.value)),
+        region=str(row.get("region") or "GLOBAL"),
+        article_language=str(row.get("article_language") or "en"),
         headline_en=str(row["headline_en"]),
         headline_vi=str(row["headline_vi"]),
         summary_vi=str(row["summary_vi"]),

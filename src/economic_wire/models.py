@@ -382,6 +382,8 @@ class DraftRecord(BaseModel):
     status: DraftStatus = DraftStatus.NEW
     verification_status: VerificationStatus = VerificationStatus.NEEDS_REVIEW
     topic: Topic = Topic.OTHER
+    region: str = "GLOBAL"
+    article_language: str = "en"
     headline_en: str = Field(min_length=1)
     headline_vi: str = Field(min_length=1)
     summary_vi: str = Field(min_length=1)
@@ -489,6 +491,8 @@ class CardRenderRequest(BaseModel):
     template: CardTemplate = CardTemplate.STANDARD_HEADLINE
     brand_name: str = "Economic Wire AI"
     topic: Topic = Topic.OTHER
+    region: str = "GLOBAL"
+    article_language: str = "en"
     headline: str = Field(min_length=1)
     subtitle: str = ""
     read_time_label: str = ""

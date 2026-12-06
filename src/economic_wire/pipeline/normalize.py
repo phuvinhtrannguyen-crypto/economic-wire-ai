@@ -545,11 +545,17 @@ def canonicalize_url(url: str) -> str:
     return urlunsplit((scheme, netloc, path, query, ""))
 
 
+_FULLWIDTH_NUM_MAP = str.maketrans(
+    "\uff10\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18\uff19\uff0e\uff0c\uff0b\uff0d",
+    "0123456789.,+-",
+)
+
+
 def extract_reporting_period(text: str) -> str | None:
     """Extract standardized reporting period (YYYY-MM, M10, YYYY-Q3, YYYY) from EN/VI text."""
     if not text or not text.strip():
         return None
-    normalized = unicodedata.normalize("NFC", text)
+    normalized = unicodedata.normalize("NFC", text).translate(_FULLWIDTH_NUM_MAP)
 
     # 1. Explicit Month + Year (without a day number between month and year)
     m = _RE_EN_MONTH_YEAR.search(normalized)
@@ -874,7 +880,7 @@ def extract_canonical_numbers(text: str, *, include_ambiguous: bool = True) -> s
     """Extract normalized numeric tokens from EN/VI economic text (handles commas and dots)."""
     if not text:
         return set()
-    normalized = unicodedata.normalize("NFC", text)
+    normalized = unicodedata.normalize("NFC", text).translate(_FULLWIDTH_NUM_MAP)
     results: set[str] = set()
     for match in _NUMBER_TOKEN_RE.finditer(normalized):
         tok = match.group(0)

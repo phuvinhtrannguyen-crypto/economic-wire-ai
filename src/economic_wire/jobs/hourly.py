@@ -30,6 +30,11 @@ from economic_wire.crawler.registry import (
     crawl_all_sources,
     merge_source_overrides,
 )
+from economic_wire.desks import (
+    compute_reading_stats,
+    get_country_desk,
+    order_by_country_round_robin,
+)
 from economic_wire.jobs.daily_recap import DailyRecapJobResult, run_daily_recap_job
 from economic_wire.models import (
     AIEditorOutput,
@@ -331,8 +336,10 @@ async def run_hourly_job(
         for cluster in persisted_clusters:
             idempotency_key = f"{cluster.cluster_key}:v{cluster.revision}"
             existing_draft = repo.get_draft_by_idempotency_key(idempotency_key)
+            desk = get_country_desk(cluster.region)
+            cache_ver = f"{PROMPT_VERSION}:{desk.article_language}"
             bundle = build_evidence_bundle(cluster, max_excerpt_chars=excerpt_limit)
-            cached_output = repo.get_ai_cache(bundle.evidence_hash, model_id, PROMPT_VERSION)
+            cached_output = repo.get_ai_cache(bundle.evidence_hash, model_id, cache_ver)
             pre_score = compute_score(cluster, bundle, None, effective_scoring, now=ref_now)
 
             if cached_output is None and existing_draft is None and should_call_ai:
@@ -365,6 +372,12 @@ async def run_hourly_job(
                 -(item[0].event_at or item[0].last_updated_at).timestamp(),
             )
         )
+        cached_candidates = [c for c in prepared_candidates if c[4] is not None]
+        uncached_candidates = order_by_country_round_robin(
+            [c for c in prepared_candidates if c[4] is None],
+            region_getter=lambda item: item[0].region,
+        )
+        prepared_candidates = [*cached_candidates, *uncached_candidates]
 
         for (
             cluster,
@@ -374,6 +387,8 @@ async def run_hourly_job(
             ai_output,
             _pre_score,
         ) in prepared_candidates:
+            desk = get_country_desk(cluster.region)
+            cache_ver = f"{PROMPT_VERSION}:{desk.article_language}"
             ev_items = bundle.evidence_items
             ev_hash = bundle.evidence_hash
 
@@ -405,7 +420,7 @@ async def run_hourly_job(
                     repo.save_ai_cache(
                         ev_hash,
                         model_id,
-                        PROMPT_VERSION,
+                        cache_ver,
                         invocation.output,
                         token_usage=invocation.token_usage,
                     )
@@ -454,11 +469,8 @@ async def run_hourly_job(
                 if ai_output.headline_vi.strip().lower() != card_headline.lower()
                 else ai_output.summary_vi.strip()
             )
-            word_count = len(ai_output.article_en.split()) if ai_output.article_en.strip() else 0
-            read_time_label = (
-                f"{max(1, round(word_count / 220))} MIN READ · {word_count} WORDS"
-                if word_count >= 100
-                else "EDITORIAL FEATURE"
+            _rcount, _rmins, read_time_label = compute_reading_stats(
+                ai_output.article_en, desk.article_language
             )
             metric_value = ai_output.card_metric.strip()
             metric_label = (
@@ -467,6 +479,9 @@ async def run_hourly_job(
                 else ("KEY METRIC" if metric_value else "")
             )
             bullets = [c.text for c in ai_output.claims[:3]]
+            card_lang = (
+                PostLanguage.VI if desk.article_language == "vi" else PostLanguage.EN
+            )
 
             card_req = CardRenderRequest(
                 draft_id=draft_id,
@@ -474,6 +489,8 @@ async def run_hourly_job(
                 template=template,
                 brand_name=brand_name,
                 topic=ai_output.topic,
+                region=desk.region,
+                article_language=desk.article_language,
                 headline=card_headline,
                 subtitle=card_subtitle,
                 read_time_label=read_time_label,
@@ -485,7 +502,7 @@ async def run_hourly_job(
                     cluster.event_at or cluster.last_updated_at, tz_name
                 ),
                 verification_badge=final_verification,
-                language=PostLanguage.EN,
+                language=card_lang,
             )
             card_res = render_card(card_req, output_dir=card_out_dir)
             storage_path = repo.upload_card_png(card_res.storage_path, card_res.png_bytes)
@@ -498,6 +515,8 @@ async def run_hourly_job(
                 status=draft_status,
                 verification_status=final_verification,
                 topic=ai_output.topic,
+                region=desk.region,
+                article_language=desk.article_language,
                 headline_en=ai_output.headline_en,
                 headline_vi=ai_output.headline_vi,
                 summary_vi=ai_output.summary_vi,

@@ -1243,3 +1243,66 @@ class TestScoringAndQualityGates:
         assert len(enriched_list[0].content_excerpt) > 300
         untouched = next(a for a in updated_cluster.articles if a.id == art_discovery.id)
         assert untouched.content_excerpt == art_discovery.content_excerpt
+
+    def test_country_desks_round_robin_and_japanese_localization(self) -> None:
+        from economic_wire.desks import (
+            compute_reading_stats,
+            get_country_desk,
+            order_by_country_round_robin,
+        )
+        from economic_wire.pipeline.normalize import extract_canonical_numbers
+
+        assert get_country_desk("VN").article_language == "vi"
+        assert get_country_desk("JP").article_language == "ja"
+        assert get_country_desk("US").article_language == "en"
+
+        raw_items = [
+            ("eu-1", "EU"),
+            ("eu-2", "EU"),
+            ("eu-3", "EU"),
+            ("vn-1", "VN"),
+            ("jp-1", "JP"),
+            ("us-1", "US"),
+        ]
+        interleaved = order_by_country_round_robin(raw_items, lambda x: x[1])
+        # First wave must pick VN, US, JP, EU before taking eu-2 and eu-3
+        assert [x[0] for x in interleaved[:4]] == ["vn-1", "us-1", "jp-1", "eu-1"]
+        assert [x[0] for x in interleaved[4:]] == ["eu-2", "eu-3"]
+
+        jp_text = (
+            "日本銀行は金融政策決定会合で政策金利を\uff10\uff0e\uff15\uff05程度に"
+            "据え置くことを決定した。"
+        ) * 35
+        char_count, mins, pill = compute_reading_stats(jp_text, "ja")
+        assert char_count >= 1200
+        assert mins >= 2
+        assert "読了" in pill and "文字" in pill
+
+        nums = extract_canonical_numbers(
+            "政策金利を\uff10\uff0e\uff15\uff05に引き上げ、"
+            "\uff11\uff0c\uff12\uff10\uff10億円を供給"
+        )
+        assert "0.5" in nums
+        assert "1200" in nums
+
+        jp_schema = AIEditorResponseSchema(
+            article_language="ja",
+            headline_en="日銀が政策金利を0.5%に据え置き",
+            headline_vi="物価と賃金の好循環を見極める姿勢を維持",
+            summary_vi="日本銀行は政策金利を据え置いた。",
+            article_en="日本銀行は本日の決定会合で現行の金融政策を維持した。",
+            section_data_breakdown="コアCPIは前年比2%台で推移している。",
+            section_macro_context="実質賃金の動向が今後の焦点となる。",
+            section_policy_dynamics="段階的な正常化方針に変化はない。",
+            section_market_implications="円相場と長期金利は落ち着いた反応を示した。",
+            topic=Topic.MONETARY_POLICY,
+            verification_status=VerificationStatus.VERIFIED,
+            importance_components=ImportanceComponentsSchema(
+                economic_impact=26, timeliness=18, audience_relevance=9, novelty=8
+            ),
+        )
+        jp_out = jp_schema.to_ai_editor_output()
+        assert "## 主要な動向とデータ分析" in jp_out.article_en
+        assert "## マクロ経済の背景" in jp_out.article_en
+        assert "## 金融政策と制度的動向" in jp_out.article_en
+        assert "## 市場およびクロスアセットへの影響" in jp_out.article_en

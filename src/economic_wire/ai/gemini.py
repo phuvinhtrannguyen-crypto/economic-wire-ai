@@ -22,6 +22,7 @@ from economic_wire.ai.schemas import (
     AIEditorResponseSchema,
     parse_ai_editor_output,
 )
+from economic_wire.desks import get_country_desk
 from economic_wire.models import (
     AIEditorOutput,
     Claim,
@@ -108,10 +109,16 @@ def build_editor_prompt_payload(cluster: EventCluster, evidence: EvidenceBundle)
         for item in evidence.evidence_items
     ]
 
+    desk = get_country_desk(cluster.region)
     metadata_block = {
         "cluster_key": cluster.cluster_key,
         "topic_hint": cluster.topic.value,
-        "region": cluster.region,
+        "region": desk.region,
+        "country_name": desk.country_name_en,
+        "target_language_code": desk.article_language,
+        "target_language_name": desk.language_name_en,
+        "article_length_requirement": desk.length_instruction,
+        "x_post_max_chars": desk.x_post_char_limit,
         "reporting_period": cluster.reporting_period,
         "revision": cluster.revision,
         "what_changed": cluster.what_changed,

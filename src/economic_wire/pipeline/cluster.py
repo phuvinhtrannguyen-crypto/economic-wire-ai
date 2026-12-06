@@ -131,7 +131,8 @@ _JURISDICTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "JP",
         re.compile(
-            r"\b(?:japan|japanese|boj|bank\s+of\s+japan|nhật\s+bản)\b",
+            r"(?:\b(?:japan|japanese|boj|bank\s+of\s+japan|yen|tokyo|nikkei|nhật\s+bản)\b|"
+            r"日銀|日本銀行|円安|円高|円相場|総務省|内閣府|財務省|日経平均|東証)",
             re.IGNORECASE,
         ),
     ),
@@ -481,6 +482,13 @@ def _recompute_cluster_metadata(cluster: EventCluster) -> None:
             if a.region != "GLOBAL":
                 cluster.region = a.region
                 break
+        if cluster.region == "GLOBAL":
+            inferred_jurs = _extract_jurisdictions(
+                f"{cluster.canonical_title} "
+                + " ".join(a.summary_excerpt[:200] for a in cluster.articles[:2])
+            )
+            if len(inferred_jurs) == 1:
+                cluster.region = next(iter(inferred_jurs))
 
     merged_entities: list[str] = list(cluster.entities)
     for a in cluster.articles:
