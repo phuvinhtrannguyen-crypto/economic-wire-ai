@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Clock, Info, RefreshCw, Save } from 'lucide-react';
 import { useToast } from '../components/ToastProvider';
+import { AccountSecurityPanel } from '../components/AccountSecurityPanel';
 import { recordAdminAuditLog } from '../lib/audit';
 import type { AppSettingKey, AppSettingRow, ScoringThresholdsSetting } from '../types/database';
 
 interface SettingsPageProps {
   client: SupabaseClient;
   userId: string;
+  adminEmail?: string | null;
+  adminRole?: 'admin' | 'super_admin';
   onBrandNameUpdate: (brandName: string) => void;
   onDataLoaded: () => void;
 }
@@ -70,6 +73,8 @@ function asBoolean(val: unknown, fallback: boolean): boolean {
 export function SettingsPage({
   client,
   userId,
+  adminEmail = null,
+  adminRole = 'admin',
   onBrandNameUpdate,
   onDataLoaded,
 }: SettingsPageProps) {
@@ -571,6 +576,13 @@ export function SettingsPage({
           </button>
         </form>
       )}
+
+      <AccountSecurityPanel
+        client={client}
+        userId={userId}
+        adminEmail={adminEmail}
+        adminRole={adminRole}
+      />
     </div>
   );
 }

@@ -12,6 +12,7 @@ export function useAdminAuth(client: SupabaseClient | null) {
   const [authState, setAuthState] = useState<AuthState>(
     client ? { status: 'loading' } : { status: 'unauthenticated' },
   );
+  const [isRecoveryMode, setIsRecoveryMode] = useState(false);
 
   const verifyAdmin = useCallback(
     async (session: Session | null) => {
@@ -75,8 +76,11 @@ export function useAdminAuth(client: SupabaseClient | null) {
       await verifyAdmin(data.session);
     })();
 
-    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = client.auth.onAuthStateChange((event, session) => {
       if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsRecoveryMode(true);
+      }
       void verifyAdmin(session);
     });
 
@@ -89,8 +93,13 @@ export function useAdminAuth(client: SupabaseClient | null) {
   const signOut = useCallback(async () => {
     if (!client) return;
     await client.auth.signOut();
+    setIsRecoveryMode(false);
     setAuthState({ status: 'unauthenticated' });
   }, [client]);
 
-  return { authState, recheckSession, signOut };
+  const clearRecoveryMode = useCallback(() => {
+    setIsRecoveryMode(false);
+  }, []);
+
+  return { authState, isRecoveryMode, clearRecoveryMode, recheckSession, signOut };
 }

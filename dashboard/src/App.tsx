@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
+import { AccountSecurityPanel } from './components/AccountSecurityPanel';
 import { ConfigRequiredScreen } from './components/ConfigRequiredScreen';
 import { LoginScreen } from './components/LoginScreen';
 import { ToastProvider } from './components/ToastProvider';
@@ -20,7 +21,8 @@ interface AuthenticatedAppProps {
 }
 
 export function AuthenticatedDashboard({ client }: AuthenticatedAppProps) {
-  const { authState, recheckSession, signOut } = useAdminAuth(client);
+  const { authState, isRecoveryMode, clearRecoveryMode, recheckSession, signOut } =
+    useAdminAuth(client);
   const [brandName, setBrandName] = useState('Economic Wire AI');
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
 
@@ -69,6 +71,30 @@ export function AuthenticatedDashboard({ client }: AuthenticatedAppProps) {
 
   const userId = authState.user.id;
   const adminEmail = authState.admin.email || authState.user.email || null;
+  const adminRole = authState.admin.role;
+
+  if (isRecoveryMode) {
+    return (
+      <main style={{ minHeight: '100dvh', maxWidth: 680, margin: '0 auto', padding: 16 }}>
+        <div className="stack">
+          <div className="banner banner-info">
+            Phiên khôi phục mật khẩu từ email Supabase đã xác thực. Vui lòng đặt mật khẩu mới ngay bên dưới.
+          </div>
+          <AccountSecurityPanel
+            client={client}
+            userId={userId}
+            adminEmail={adminEmail}
+            adminRole={adminRole}
+            isRecoveryMode
+            onPasswordUpdated={clearRecoveryMode}
+          />
+          <button type="button" className="btn btn-secondary" onClick={clearRecoveryMode}>
+            Quay lại Dashboard
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <Routes>
@@ -116,6 +142,8 @@ export function AuthenticatedDashboard({ client }: AuthenticatedAppProps) {
             <SettingsPage
               client={client}
               userId={userId}
+              adminEmail={adminEmail}
+              adminRole={adminRole}
               onBrandNameUpdate={setBrandName}
               onDataLoaded={handleDataLoaded}
             />

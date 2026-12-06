@@ -60,6 +60,15 @@ export interface AdminUserRow {
   updated_at: string;
 }
 
+export interface ManagedAccountRow {
+  user_id: string;
+  email: string | null;
+  auth_created_at: string;
+  last_sign_in_at: string | null;
+  admin_role: 'admin' | 'super_admin' | null;
+  is_active: boolean | null;
+}
+
 export interface ClaimItem {
   text: string;
   evidence_ids: string[];

@@ -85,6 +85,7 @@ function makeMockDraft(overrides: Partial<DraftRow> = {}): DraftRow {
 interface MockClientOptions {
   authenticated?: boolean;
   isAdmin?: boolean;
+  adminRole?: 'admin' | 'super_admin';
   draft?: DraftRow;
   rpcConflict?: boolean;
 }
@@ -93,6 +94,7 @@ function createMockSupabase(options: MockClientOptions = {}) {
   const {
     authenticated = true,
     isAdmin = true,
+    adminRole = 'admin',
     draft = makeMockDraft(),
     rpcConflict = false,
   } = options;
@@ -100,6 +102,8 @@ function createMockSupabase(options: MockClientOptions = {}) {
   let currentDraft = { ...draft };
   const auditInserts: Array<Record<string, unknown>> = [];
   const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const functionCalls: Array<{ name: string; body: Record<string, unknown> }> = [];
+  const updateUserCalls: Array<Record<string, unknown>> = [];
   const sourceUpdates: Array<Record<string, unknown>> = [];
 
   const sampleRun: RunRow = {
@@ -188,7 +192,7 @@ function createMockSupabase(options: MockClientOptions = {}) {
             id: 'adm-1',
             user_id: 'user-admin-1',
             email: 'admin@economicwire.local',
-            role: 'admin',
+            role: adminRole,
             is_active: true,
             created_by: null,
             created_at: '2026-12-01T00:00:00Z',
@@ -348,11 +352,47 @@ function createMockSupabase(options: MockClientOptions = {}) {
         data: { subscription: { unsubscribe: vi.fn() } },
       }),
       signInWithPassword: vi.fn().mockResolvedValue({ data: {}, error: null }),
+      updateUser: vi.fn(async (attrs: Record<string, unknown>) => {
+        updateUserCalls.push(attrs);
+        return { data: { user: { id: 'user-admin-1' } }, error: null };
+      }),
       signOut: vi.fn().mockResolvedValue({ error: null }),
     },
     from: vi.fn((table: string) => createQueryBuilder(table)),
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    functions: {
+      invoke: vi.fn(async (name: string, opts?: { body?: Record<string, unknown> }) => {
+        functionCalls.push({ name, body: opts?.body ?? {} });
+        return { data: { user_id: 'user-new-99', ...(opts?.body ?? {}) }, error: null };
+      }),
+    },
+    rpc: vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
       rpcCalls.push({ fn, args });
+      if (fn === 'list_managed_accounts') {
+        return {
+          data: [
+            {
+              user_id: 'user-admin-1',
+              email: 'admin@economicwire.local',
+              auth_created_at: '2026-12-01T00:00:00Z',
+              last_sign_in_at: '2026-12-06T14:00:00Z',
+              admin_role: adminRole,
+              is_active: true,
+            },
+            {
+              user_id: 'user-other-2',
+              email: 'editor@economicwire.local',
+              auth_created_at: '2026-12-02T00:00:00Z',
+              last_sign_in_at: null,
+              admin_role: 'admin',
+              is_active: true,
+            },
+          ],
+          error: null,
+        };
+      }
+      if (fn === 'grant_admin_by_email' || fn === 'set_admin_status') {
+        return { data: { ok: true }, error: null };
+      }
       if (rpcConflict) {
         return {
           data: null,
@@ -377,7 +417,7 @@ function createMockSupabase(options: MockClientOptions = {}) {
     },
   } as unknown as SupabaseClient;
 
-  return { client, auditInserts, rpcCalls, sourceUpdates };
+  return { client, auditInserts, rpcCalls, functionCalls, updateUserCalls, sourceUpdates };
 }
 
 describe('Dashboard Views & Guards', () => {
@@ -515,5 +555,83 @@ describe('Dashboard Views & Guards', () => {
     expect(
       await screen.findByText(/Xung đột phiên bản \(version_lock=3 đã cũ\)/i),
     ).toBeInTheDocument();
+  });
+
+  it('allows regular admin to change password while hiding super_admin user management', async () => {
+    const user = userEvent.setup();
+    const { client, updateUserCalls } = createMockSupabase({ adminRole: 'admin' });
+    window.location.hash = '#/settings';
+
+    render(<App injectedClient={client} />);
+
+    expect(await screen.findByRole('heading', { name: /Đổi mật khẩu tài khoản/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Tạo tài khoản mới/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: /Cấp quyền Admin cho tài khoản khác/i }),
+    ).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/^Mật khẩu mới$/i), 'NewStrongPass#2026');
+    await user.type(screen.getByLabelText(/Xác nhận mật khẩu mới/i), 'NewStrongPass#2026');
+    await user.click(screen.getByRole('button', { name: /^Đổi mật khẩu$/i }));
+
+    await waitFor(() => {
+      expect(updateUserCalls).toEqual([{ password: 'NewStrongPass#2026' }]);
+    });
+  });
+
+  it('allows super_admin to create accounts, grant admin roles, and manage existing users', async () => {
+    const user = userEvent.setup();
+    const { client, functionCalls, rpcCalls } = createMockSupabase({ adminRole: 'super_admin' });
+    window.location.hash = '#/settings';
+
+    render(<App injectedClient={client} />);
+
+    expect(await screen.findByRole('heading', { name: /Tạo tài khoản mới/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /Cấp quyền Admin cho tài khoản khác/i }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('editor@economicwire.local')).toBeInTheDocument();
+
+    // 1. Create account via Edge Function
+    await user.type(screen.getByLabelText(/Email tài khoản mới/i), 'newop@domain.com');
+    await user.type(screen.getByLabelText(/Mật khẩu khởi tạo/i), 'InitPass#2026');
+    await user.click(screen.getByRole('button', { name: /^Tạo tài khoản mới$/i }));
+
+    await waitFor(() => {
+      expect(functionCalls).toEqual([
+        {
+          name: 'admin-create-user',
+          body: { email: 'newop@domain.com', password: 'InitPass#2026', role: 'admin' },
+        },
+      ]);
+    });
+
+    // 2. Grant role via grant_admin_by_email RPC
+    await user.type(screen.getByLabelText(/Email cần cấp quyền/i), 'existing@domain.com');
+    await user.click(screen.getByRole('button', { name: /^Cấp quyền Admin$/i }));
+
+    await waitFor(() => {
+      expect(
+        rpcCalls.some(
+          (c) =>
+            c.fn === 'grant_admin_by_email' &&
+            c.args.p_email === 'existing@domain.com' &&
+            c.args.p_role === 'admin',
+        ),
+      ).toBe(true);
+    });
+
+    // 3. Toggle status on non-self account
+    await user.click(screen.getByRole('button', { name: /Khóa quyền/i }));
+    await waitFor(() => {
+      expect(
+        rpcCalls.some(
+          (c) =>
+            c.fn === 'set_admin_status' &&
+            c.args.p_target_user_id === 'user-other-2' &&
+            c.args.p_is_active === false,
+        ),
+      ).toBe(true);
+    });
   });
 });
