@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>ECB Monetary Policy Atom Fixture</title>
+  <id>urn:uuid:ecb-atom-fixture</id>
+  <updated>2026-12-06T10:00:00Z</updated>
+  <entry>
+    <title>ECB maintains key interest rates after inflation review</title>
+    <link href="https://www.ecb.europa.eu/press/pr/date/2026/html/pr261206.en.html"/>
+    <id>urn:ecb:pr261206</id>
+    <published>2026-12-06T08:00:00Z</published>
+    <updated>2026-12-06T09:30:00Z</updated>
+    <summary type="html">&lt;p&gt;The Governing Council kept the deposit facility rate unchanged.&lt;/p&gt;</summary>
+  </entry>
+  <entry>
+    <title>Euro area HICP flash estimate update</title>
+    <link href="https://www.ecb.europa.eu/press/stats/2026/hicp.en.html"/>
+    <id>urn:ecb:hicp261205</id>
+    <updated>2026-12-05T10:00:00Z</updated>
+    <summary>Updated euro area inflation release without separate published tag.</summary>
+  </entry>
+</feed>

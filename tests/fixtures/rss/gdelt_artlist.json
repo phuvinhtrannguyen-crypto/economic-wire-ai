@@ -1,0 +1,22 @@
+{
+  "articles": [
+    {
+      "url": "https://www.reuters.com/markets/us/us-cpi-november-2026-12-06/",
+      "url_mobile": "",
+      "title": "US CPI inflation cools to 2.4% year-on-year in November",
+      "seendate": "20261206T084500Z",
+      "socialimage": "https://www.reuters.com/pf/resources/images/reuters-logo.png",
+      "domain": "reuters.com",
+      "language": "English",
+      "sourcecountry": "United States"
+    },
+    {
+      "url": "https://www.cnbc.com/2026/12/05/treasury-yields-slip-after-jobs-data.html",
+      "title": "Treasury yields slip after November employment report",
+      "seendate": "20261205T180000Z",
+      "domain": "cnbc.com",
+      "language": "English",
+      "sourcecountry": "United States"
+    }
+  ]
+}

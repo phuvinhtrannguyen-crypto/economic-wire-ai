@@ -1,0 +1,20 @@
+{
+  "rows": 2,
+  "os": 0,
+  "page": 1,
+  "total": "2",
+  "documents": {
+    "facets": {},
+    "WB-NEWS-001": {
+      "id": "WB-NEWS-001",
+      "title": {
+        "cdata!": "Global Growth Projected to Stabilize at 2.7% in 2026"
+      },
+      "url": "https://www.worldbank.org/en/news/press-release/2026/12/06/global-growth",
+      "lnchdt": "2026-12-06T06:00:00Z",
+      "descr": {
+        "cdata!": "<p>World Bank Global Economic Prospects report highlights steady growth.</p><script>bad()</script>"
+      }
+    }
+  }
+}

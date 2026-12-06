@@ -1,0 +1,101 @@
+name: Hourly News Bot
+
+on:
+  schedule:
+    # Minute 07 every hour (UTC)
+    - cron: '7 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Chạy thử an toàn (không ghi Supabase thật, không gửi Telegram thật)"
+        type: boolean
+        required: true
+        default: true
+      with_ai:
+        description: "Bật gọi Gemini AI khi chạy dry-run (mặc định tắt để tiết kiệm quota)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: economic-wire-hourly
+  cancel-in-progress: false
+
+jobs:
+  run-hourly:
+    name: Run Hourly Pipeline
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DRY_RUN: ${{ (github.event_name != 'workflow_dispatch' && 'false') || (inputs.dry_run && 'true' || 'false') }}
+
+    steps:
+      - name: Checkout repository
+        # SHA pinned from official git tag v7.0.1 (actions/checkout)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        # SHA pinned from official git tag v7.1.0 (actions/setup-python)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: requirements.lock
+
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+          pip install --no-deps -e .
+
+      - name: Validate configuration and required secrets
+        env:
+          DRY_RUN: ${{ env.DRY_RUN }}
+          CONFIG_DIR: config
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || secrets.GEMINI_MODEL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ENABLED: ${{ vars.TELEGRAM_ENABLED || 'false' }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+          TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Ho_Chi_Minh' }}
+          DEFAULT_POST_LANGUAGE: ${{ vars.DEFAULT_POST_LANGUAGE || 'en' }}
+          LOG_LEVEL: ${{ vars.LOG_LEVEL || 'INFO' }}
+        run: python -m economic_wire.main check-config
+
+      - name: Execute hourly job
+        env:
+          DRY_RUN: ${{ env.DRY_RUN }}
+          CONFIG_DIR: config
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || secrets.GEMINI_MODEL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ENABLED: ${{ vars.TELEGRAM_ENABLED || 'false' }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+          TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Ho_Chi_Minh' }}
+          DEFAULT_POST_LANGUAGE: ${{ vars.DEFAULT_POST_LANGUAGE || 'en' }}
+          LOG_LEVEL: ${{ vars.LOG_LEVEL || 'INFO' }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ inputs.with_ai }}" = "true" ]; then
+            EXTRA_ARGS="--with-ai"
+          fi
+          python -m economic_wire.main hourly --output-dir dry_run_output $EXTRA_ARGS
+
+      - name: Upload dry-run preview artifacts (no secrets)
+        if: env.DRY_RUN == 'true'
+        # SHA pinned from official git tag v7.0.2 (actions/upload-artifact)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-preview-${{ github.run_id }}
+          path: dry_run_output/
+          retention-days: 7
+          if-no-files-found: warn

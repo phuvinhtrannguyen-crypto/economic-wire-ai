@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Federal Reserve Press Releases</title>
+    <link>https://www.federalreserve.gov/</link>
+    <description>Synthetic RSS fixture for unit testing</description>
+    <item>
+      <title>Federal Reserve issues FOMC statement keeping rate at 4.25%-4.50%</title>
+      <link>https://www.federalreserve.gov/newsevents/pressreleases/monetary20261206a.htm</link>
+      <guid isPermaLink="true">https://www.federalreserve.gov/newsevents/pressreleases/monetary20261206a.htm</guid>
+      <pubDate>Sun, 06 Dec 2026 09:00:00 GMT</pubDate>
+      <description>&lt;p&gt;The Committee decided to maintain the target range for the federal funds rate at 4-1/4 to 4-1/2 percent.&lt;/p&gt;&lt;script&gt;alert('xss')&lt;/script&gt;&lt;iframe src="https://evil.example/x"&gt;&lt;/iframe&gt;</description>
+    </item>
+    <item>
+      <title>Industrial Production and Capacity Utilization rose 0.3 percent</title>
+      <link>https://www.federalreserve.gov/newsevents/pressreleases/other20261205a.htm</link>
+      <guid isPermaLink="false">fed-g17-20261205</guid>
+      <pubDate>Sat, 05 Dec 2026 14:15:00 GMT</pubDate>
+      <description>Total industrial production rose 0.3 percent in November after edging down in October.</description>
+    </item>
+  </channel>
+</rss>

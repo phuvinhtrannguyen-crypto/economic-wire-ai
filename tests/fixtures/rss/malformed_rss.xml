@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Broken Feed</title>
+    <item>
+      <title>Unclosed XML item
+      <link>https://broken.example.test/item1</link>
+      <description>Truncated body without closing tags

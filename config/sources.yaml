@@ -1,0 +1,436 @@
+# Economic Wire AI — Audited Source Registry
+# Audited live via scripts/check_sources.py on 2026-12-06T11:29Z (UTC).
+# 19 sources passed and are enabled; 5 failed sources remain disabled (audit_status: failed).
+
+sources:
+  - id: "fed_press"
+    name: "Federal Reserve — All Press Releases"
+    type: "rss"
+    url: "https://www.federalreserve.gov/feeds/press_all.xml"
+    language: "en"
+    region: "US"
+    topics: ["monetary_policy", "inflation", "gdp", "fx"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 12
+      min_interval_seconds: 5.0
+    content_access: "permitted_excerpt"
+    attribution: "Board of Governors of the Federal Reserve System"
+    notes: "Audited 2026-12-06: HTTP 200 (text/xml), 20 items, newest 2026-12-04T21:30Z; listed on federalreserve.gov/feeds/feeds.htm."
+
+  - id: "fed_monetary"
+    name: "Federal Reserve — Monetary Policy Releases"
+    type: "rss"
+    url: "https://www.federalreserve.gov/feeds/press_monetary.xml"
+    language: "en"
+    region: "US"
+    topics: ["monetary_policy", "inflation"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 12
+      min_interval_seconds: 5.0
+    content_access: "permitted_excerpt"
+    attribution: "Board of Governors of the Federal Reserve System"
+    notes: "Audited 2026-12-06: HTTP 200 (text/xml), 15 items, newest 2026-11-24T19:00Z; FOMC/discount rate releases."
+
+  - id: "bls_news"
+    name: "U.S. Bureau of Labor Statistics (BLS)"
+    type: "rss"
+    url: "https://www.bls.gov/feed/bls_latest.rss"
+    language: "en"
+    region: "US"
+    topics: ["inflation", "jobs"]
+    trust_tier: "official_primary"
+    enabled: false
+    audit_status: "failed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "permitted_excerpt"
+    attribution: "U.S. Bureau of Labor Statistics"
+    notes: "Audit failed 2026-12-06: HTTP 403 Access Denied (WAF blocks automated requests on bls_latest.rss and bls/newsrels.htm)."
+
+  - id: "bea_news"
+    name: "U.S. Bureau of Economic Analysis (BEA)"
+    type: "rss"
+    url: "https://apps.bea.gov/rss/rss.xml"
+    language: "en"
+    region: "US"
+    topics: ["gdp", "inflation", "trade"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "permitted_excerpt"
+    attribution: "U.S. Bureau of Economic Analysis"
+    notes: "Audited 2026-12-06: HTTP 200 (text/xml), 25 items, newest 2026-12-02T13:30Z. Official RSS feed; note apps.bea.gov/robots.txt uses Disallow: / without listing /rss/."
+
+  - id: "us_treasury"
+    name: "U.S. Department of the Treasury"
+    type: "permitted_web"
+    url: "https://home.treasury.gov/news/press-releases"
+    language: "en"
+    region: "US"
+    topics: ["monetary_policy", "trade", "fx", "gdp"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 20
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "metadata_only"
+    attribution: "U.S. Department of the Treasury"
+    notes: "Audited 2026-12-06: HTTP 200 (text/html), robots.txt allowed, 10 press items parsed, newest 2026-12-04T21:00Z."
+
+  - id: "ecb_press"
+    name: "European Central Bank (ECB)"
+    type: "rss"
+    url: "https://www.ecb.europa.eu/rss/press.html"
+    language: "en"
+    region: "EU"
+    topics: ["monetary_policy", "inflation", "fx"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 12
+      min_interval_seconds: 5.0
+    content_access: "permitted_excerpt"
+    attribution: "European Central Bank"
+    notes: "Audited 2026-12-06: HTTP 200 (application/rss+xml), robots.txt allowed, 15 items, newest 2026-12-04T13:00Z."
+
+  - id: "boe_news"
+    name: "Bank of England (BoE)"
+    type: "rss"
+    url: "https://www.bankofengland.co.uk/rss/news"
+    language: "en"
+    region: "UK"
+    topics: ["monetary_policy", "inflation", "fx"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "permitted_excerpt"
+    attribution: "Bank of England"
+    notes: "Audited 2026-12-06: HTTP 200 (text/xml; charset=utf-8), robots.txt allowed, 25 items, newest 2026-12-04T12:00Z."
+
+  - id: "imf_news"
+    name: "International Monetary Fund (IMF)"
+    type: "rss"
+    url: "https://www.imf.org/en/News/RSS"
+    language: "en"
+    region: "GLOBAL"
+    topics: ["gdp", "inflation", "monetary_policy", "trade"]
+    trust_tier: "official_primary"
+    enabled: false
+    audit_status: "failed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "permitted_excerpt"
+    attribution: "International Monetary Fund"
+    notes: "Audit failed 2026-12-06: HTTP 404 (Blob not found) at /en/News/RSS; no RSS link advertised on imf.org/en/News."
+
+  - id: "worldbank_news"
+    name: "World Bank — News & Press Releases"
+    type: "official_api"
+    url: "https://search.worldbank.org/api/v2/news?format=json&rows=25"
+    language: "en"
+    region: "GLOBAL"
+    topics: ["gdp", "trade", "other"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 12
+      min_interval_seconds: 5.0
+    content_access: "permitted_excerpt"
+    attribution: "The World Bank"
+    notes: "Audited 2026-12-06: HTTP 200 (text/plain JSON), 25 items parsed; note upstream lnchdt includes future-dated scheduled launches (e.g. 2027-04-08)."
+
+  - id: "oecd_news"
+    name: "OECD Newsroom"
+    type: "rss"
+    url: "https://www.oecd.org/newsroom/index.xml"
+    language: "en"
+    region: "GLOBAL"
+    topics: ["gdp", "inflation", "jobs", "trade"]
+    trust_tier: "official_primary"
+    enabled: false
+    audit_status: "failed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "metadata_only"
+    attribution: "OECD"
+    notes: "Audit failed 2026-12-06: HTTP 403 Cloudflare Managed Challenge (cf-mitigated: challenge) and gzip DecodingError."
+
+  - id: "eurostat_news"
+    name: "Eurostat — News Releases"
+    type: "rss"
+    url: "https://ec.europa.eu/eurostat/api/dissemination/catalogue/rss/en/statistics-update.rss"
+    language: "en"
+    region: "EU"
+    topics: ["inflation", "gdp", "jobs"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "permitted_excerpt"
+    attribution: "Eurostat"
+    notes: "Audited 2026-12-06: HTTP 200 (application/xml), robots.txt allowed, 25 items, newest 2026-12-06T11:00Z."
+
+  - id: "bis_press"
+    name: "Bank for International Settlements (BIS)"
+    type: "rss"
+    url: "https://www.bis.org/doclist/all_pressrels.rss"
+    language: "en"
+    region: "GLOBAL"
+    topics: ["monetary_policy", "fx", "crypto"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "permitted_excerpt"
+    attribution: "Bank for International Settlements"
+    notes: "Audited 2026-12-06: HTTP 200 (application/rss+xml), robots.txt allowed, 4 items, newest 2026-12-03T00:00Z."
+
+  - id: "boj_whatsnew"
+    name: "Bank of Japan (BoJ) — What's New"
+    type: "rss"
+    url: "https://www.boj.or.jp/en/rss/whatsnew.xml"
+    language: "en"
+    region: "JP"
+    topics: ["monetary_policy", "fx", "inflation"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "permitted_excerpt"
+    attribution: "Bank of Japan"
+    notes: "Audited 2026-12-06: HTTP 200 (application/xml), robots.txt allowed, 25 items, newest 2026-12-04T07:00Z."
+
+  - id: "cnbc_economy"
+    name: "CNBC — Economy"
+    type: "rss"
+    url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"
+    language: "en"
+    region: "US"
+    topics: ["monetary_policy", "inflation", "jobs", "gdp"]
+    trust_tier: "reputable_media"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 12
+      min_interval_seconds: 5.0
+    content_access: "metadata_only"
+    attribution: "CNBC"
+    notes: "Audited 2026-12-06: HTTP 200 (application/xml), 25 items, newest 2026-12-05T13:00Z. Public RSS metadata only; search.cnbc.com/robots.txt restricts web crawl."
+
+  - id: "cnbc_markets"
+    name: "CNBC — Finance & Markets"
+    type: "rss"
+    url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664"
+    language: "en"
+    region: "US"
+    topics: ["equities", "fx", "gold", "crypto"]
+    trust_tier: "reputable_media"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 12
+      min_interval_seconds: 5.0
+    content_access: "metadata_only"
+    attribution: "CNBC"
+    notes: "Audited 2026-12-06: HTTP 200 (application/xml), 25 items, newest 2026-12-05T16:58Z. Public RSS metadata only; do not scrape full articles."
+
+  - id: "reuters_gnews"
+    name: "Reuters Macro via Google News RSS"
+    type: "rss"
+    url: "https://news.google.com/rss/search?q=site:reuters.com+(economy+OR+inflation+OR+fed+OR+%22central+bank%22)&hl=en-US&gl=US&ceid=US:en"
+    language: "en"
+    region: "GLOBAL"
+    topics: ["monetary_policy", "inflation", "gdp", "fx", "equities"]
+    trust_tier: "discovery_only"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 6
+      min_interval_seconds: 10.0
+    content_access: "metadata_only"
+    attribution: "Google News RSS / Reuters (Discovery Only)"
+    notes: "Audited 2026-12-06: HTTP 200 (application/xml), 25 items, newest 2026-12-04T23:14Z. Discovery only; do not decode URLs or scrape Reuters."
+
+  - id: "bloomberg_gnews"
+    name: "Bloomberg Macro via Google News RSS"
+    type: "rss"
+    url: "https://news.google.com/rss/search?q=site:bloomberg.com+(economy+OR+inflation+OR+fed+OR+markets)&hl=en-US&gl=US&ceid=US:en"
+    language: "en"
+    region: "GLOBAL"
+    topics: ["monetary_policy", "inflation", "equities", "fx", "gold"]
+    trust_tier: "discovery_only"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 6
+      min_interval_seconds: 10.0
+    content_access: "metadata_only"
+    attribution: "Google News RSS / Bloomberg (Discovery Only)"
+    notes: "Audited 2026-12-06: HTTP 200 (application/xml), 25 items, newest 2026-12-05T21:00Z. Discovery only; do not decode URLs or bypass paywall."
+
+  - id: "investing_news"
+    name: "Investing.com — Economic News"
+    type: "rss"
+    url: "https://www.investing.com/rss/news_25.rss"
+    language: "en"
+    region: "GLOBAL"
+    topics: ["equities", "fx", "gold", "crypto", "monetary_policy"]
+    trust_tier: "reputable_media"
+    enabled: false
+    audit_status: "failed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 6
+      min_interval_seconds: 10.0
+    content_access: "metadata_only"
+    attribution: "Investing.com"
+    notes: "Audit failed 2026-12-06: SSRFBlockedError — hostname www.investing.com resolved to 127.0.0.1 on audit host."
+
+  - id: "vnexpress_kinhdoanh"
+    name: "VnExpress — Kinh doanh"
+    type: "rss"
+    url: "https://vnexpress.net/rss/kinh-doanh.rss"
+    language: "vi"
+    region: "VN"
+    topics: ["gdp", "inflation", "fx", "gold", "equities", "corporate"]
+    trust_tier: "reputable_media"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 12
+      min_interval_seconds: 5.0
+    content_access: "metadata_only"
+    attribution: "VnExpress"
+    notes: "Audited 2026-12-06: HTTP 200 (application/xml; charset=utf-8), robots.txt allowed, 25 items, newest 2026-12-06T08:58Z; verified on vnexpress.net/rss."
+
+  - id: "vneconomy_news"
+    name: "VnEconomy — Kinh tế Việt Nam"
+    type: "rss"
+    url: "https://vneconomy.vn/tin-moi.rss"
+    language: "vi"
+    region: "VN"
+    topics: ["monetary_policy", "inflation", "gdp", "fx", "gold", "equities"]
+    trust_tier: "reputable_media"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 10
+      min_interval_seconds: 6.0
+    content_access: "metadata_only"
+    attribution: "VnEconomy"
+    notes: "Audited 2026-12-06: HTTP 200 (application/rss+xml; charset=utf-8), robots.txt allowed, 25 items, newest 2026-12-06T04:16Z."
+
+  - id: "nso_vietnam"
+    name: "Cục Thống kê Việt Nam (NSO/GSO)"
+    type: "permitted_web"
+    url: "https://www.nso.gov.vn/"
+    language: "vi"
+    region: "VN"
+    topics: ["gdp", "inflation", "jobs", "trade"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 15
+    rate_limit:
+      requests_per_minute: 6
+      min_interval_seconds: 10.0
+    content_access: "metadata_only"
+    attribution: "Cục Thống kê Việt Nam (NSO/GSO)"
+    notes: "Audited 2026-12-06: HTTP 200 (text/html), robots.txt allowed, 15 items parsed (CPI/GDP releases), newest 2026-12-03T00:00Z."
+
+  - id: "sbv_vietnam"
+    name: "Ngân hàng Nhà nước Việt Nam (SBV)"
+    type: "permitted_web"
+    url: "https://www.sbv.gov.vn/"
+    language: "vi"
+    region: "VN"
+    topics: ["monetary_policy", "fx", "gold", "inflation"]
+    trust_tier: "official_primary"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 15
+    rate_limit:
+      requests_per_minute: 6
+      min_interval_seconds: 10.0
+    content_access: "metadata_only"
+    attribution: "Ngân hàng Nhà nước Việt Nam (SBV)"
+    notes: "Audited 2026-12-06: HTTP 200 (redirects to sbv.gov.vn/vi/trang-chu), robots.txt allowed, 15 items, newest 2026-12-02T00:00Z; high latency (~41s)."
+
+  - id: "gdelt_macro"
+    name: "GDELT DOC 2.0 API — Global Macro"
+    type: "gdelt"
+    url: "https://api.gdeltproject.org/api/v2/doc/doc?query=(inflation%20OR%20%22central%20bank%22%20OR%20%22interest%20rate%22%20OR%20gdp)&mode=ArtList&maxrecords=25&format=json"
+    language: "en"
+    region: "GLOBAL"
+    topics: ["monetary_policy", "inflation", "gdp", "fx", "trade"]
+    trust_tier: "discovery_only"
+    enabled: false
+    audit_status: "failed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 6
+      min_interval_seconds: 10.0
+    content_access: "metadata_only"
+    attribution: "GDELT Project"
+    notes: "Audit failed 2026-12-06: RemoteProtocolError (server disconnected) and HTTP 429 rate-limit / ReadTimeout on prior probes from this egress IP."
+
+  - id: "gnews_vn_macro"
+    name: "Google News RSS — Kinh tế & Vĩ mô Việt Nam"
+    type: "rss"
+    url: "https://news.google.com/rss/search?q=(%22kinh+t%E1%BA%BF%22+OR+%22l%E1%BA%A1m+ph%C3%A1t%22+OR+%22t%E1%BB%B7+gi%C3%A1%22+OR+%22Ng%C3%A2n+h%C3%A0ng+Nh%C3%A0+n%C6%B0%E1%BB%9Bc%22+OR+%22v%C3%A0ng+SJC%22)&hl=vi&gl=VN&ceid=VN:vi"
+    language: "vi"
+    region: "VN"
+    topics: ["monetary_policy", "inflation", "fx", "gold", "gdp"]
+    trust_tier: "discovery_only"
+    enabled: true
+    audit_status: "passed"
+    max_items_per_run: 25
+    rate_limit:
+      requests_per_minute: 6
+      min_interval_seconds: 10.0
+    content_access: "metadata_only"
+    attribution: "Google News RSS (Discovery Only)"
+    notes: "Audited 2026-12-06: HTTP 200 (application/xml), 25 items, newest 2026-12-06T11:21Z. Discovery only; never treat as standalone verified proof."

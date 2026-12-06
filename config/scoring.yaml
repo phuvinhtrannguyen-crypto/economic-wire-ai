@@ -1,0 +1,63 @@
+# Economic Wire AI — Scoring & Quality Gate Configuration
+
+weights:
+  economic_impact: 30
+  reliability_evidence: 30
+  timeliness: 20
+  audience_relevance: 10
+  novelty: 10
+
+thresholds:
+  breaking_min: 90
+  telegram_min: 70
+  dashboard_min: 50
+
+priority_topics:
+  - "monetary_policy"
+  - "inflation"
+  - "jobs"
+  - "gdp"
+  - "fx"
+  - "gold"
+  - "equities"
+  - "crypto"
+  - "trade"
+
+priority_keywords:
+  - "federal reserve"
+  - "fomc"
+  - "interest rate"
+  - "rate cut"
+  - "rate hike"
+  - "cpi"
+  - "pce"
+  - "nonfarm payrolls"
+  - "unemployment"
+  - "gdp"
+  - "treasury yield"
+  - "ecb"
+  - "bank of england"
+  - "bank of japan"
+  - "imf"
+  - "sbv"
+  - "nhnn"
+  - "lãi suất"
+  - "lạm phát"
+  - "tỷ giá"
+  - "usd/vnd"
+  - "vàng"
+  - "sjc"
+  - "vn-index"
+  - "tariff"
+  - "bitcoin"
+  - "etf"
+
+blocking_risk_flags:
+  - "unverified_claim"
+  - "missing_evidence"
+  - "conflicting_sources"
+  - "missing_timestamp"
+  - "invalid_url"
+  - "length_violation"
+  - "hallucinated_figure"
+  - "prompt_injection_detected"
