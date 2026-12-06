@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Mapping
+import time as time_mod
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Protocol, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+import httpx
 from pydantic import BaseModel, Field, SecretStr
 from supabase import Client, create_client
 
@@ -1167,6 +1169,8 @@ class SupabaseRepository:
         *,
         client: Client | None = None,
     ) -> None:
+        self._supabase_url = supabase_url
+        self._raw_key = ""
         if client is not None:
             self._client = client
         else:
@@ -1177,7 +1181,20 @@ class SupabaseRepository:
             )
             if not supabase_url or not raw_key:
                 raise ValueError("Supabase URL and service_role_key are required")
+            self._raw_key = raw_key
             self._client = create_client(supabase_url, raw_key)
+
+    def _run_with_reconnect(self, op: Callable[[], Any]) -> Any:
+        """Retry once with a fresh Supabase HTTP client if Cloudflare drops idle HTTP/2."""
+        for attempt in range(3):
+            try:
+                return op()
+            except httpx.TransportError:
+                if attempt >= 2 or not self._supabase_url or not self._raw_key:
+                    raise
+                time_mod.sleep(0.6 * (attempt + 1))
+                self._client = create_client(self._supabase_url, self._raw_key)
+        return op()
 
     def sync_sources(self, sources: list[SourceConfig]) -> None:
         if not sources:
@@ -1316,8 +1333,8 @@ class SupabaseRepository:
 
     def upsert_cluster(self, cluster: EventCluster) -> EventCluster:
         row = _cluster_to_row(cluster)
-        resp = (
-            self._client.table("events")
+        resp = self._run_with_reconnect(
+            lambda: self._client.table("events")
             .upsert(cast(Any, row), on_conflict="cluster_key")
             .execute()
         )
@@ -1334,9 +1351,11 @@ class SupabaseRepository:
                 }
                 for art in cluster.articles
             ]
-            self._client.table("event_articles").upsert(
-                cast(Any, join_rows), on_conflict="event_id,article_id"
-            ).execute()
+            self._run_with_reconnect(
+                lambda: self._client.table("event_articles")
+                .upsert(cast(Any, join_rows), on_conflict="event_id,article_id")
+                .execute()
+            )
 
         return _row_to_cluster(saved_row, cluster.articles)
 
@@ -1437,10 +1456,12 @@ class SupabaseRepository:
         return [_row_to_draft(r) for r in rows]
 
     def upload_card_png(self, storage_path: str, png_bytes: bytes) -> str:
-        self._client.storage.from_(NEWS_CARDS_BUCKET).upload(
-            path=storage_path,
-            file=png_bytes,
-            file_options={"content-type": "image/png", "upsert": "true"},
+        self._run_with_reconnect(
+            lambda: self._client.storage.from_(NEWS_CARDS_BUCKET).upload(
+                path=storage_path,
+                file=png_bytes,
+                file_options={"content-type": "image/png", "upsert": "true"},
+            )
         )
         return storage_path
 
