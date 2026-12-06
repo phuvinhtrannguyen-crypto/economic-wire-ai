@@ -82,9 +82,36 @@ class AIEditorResponseSchema(BaseModel):
     article_en: str = Field(
         default="",
         description=(
-            "Complete 500-800 word long-form financial journalism article in 100% English "
-            "(Markdown with executive lead + ## Key Developments & Data Breakdown + "
-            "## Macroeconomic Backdrop + ## Market & Cross-Asset Outlook)."
+            "Executive Lead opening of the feature article: 2 full, detailed paragraphs "
+            "(~150-180 words in 100% English, no Markdown heading)."
+        ),
+    )
+    section_data_breakdown: str = Field(
+        default="",
+        description=(
+            "Detailed body for 'Key Developments & Data Breakdown': 2-3 full paragraphs "
+            "(~160-200 words in 100% English, no ## heading line)."
+        ),
+    )
+    section_macro_context: str = Field(
+        default="",
+        description=(
+            "Detailed body for 'Macroeconomic Context': 3 full paragraphs "
+            "(~150-180 words in 100% English, no ## heading line)."
+        ),
+    )
+    section_policy_dynamics: str = Field(
+        default="",
+        description=(
+            "Detailed body for 'Policy & Institutional Dynamics': 2-3 full paragraphs "
+            "(~130-160 words in 100% English, no ## heading line)."
+        ),
+    )
+    section_market_implications: str = Field(
+        default="",
+        description=(
+            "Detailed body for 'Market & Cross-Asset Implications': 2 full paragraphs "
+            "(~140-180 words in 100% English, no ## heading line)."
         ),
     )
     topic: Topic
@@ -115,11 +142,38 @@ class AIEditorResponseSchema(BaseModel):
             except (ValueError, TypeError):
                 parsed_event_at = None
 
+        def _clean_section(raw_sec: str) -> str:
+            cleaned = raw_sec.strip()
+            cleaned = re.sub(r"^#{1,3}\s+[^\n]+\n+", "", cleaned).strip()
+            return cleaned
+
+        sec_data = _clean_section(self.section_data_breakdown)
+        sec_macro = _clean_section(self.section_macro_context)
+        sec_policy = _clean_section(self.section_policy_dynamics)
+        sec_market = _clean_section(self.section_market_implications)
+        lead_text = self.article_en.strip()
+
+        if sec_data or sec_macro or sec_policy or sec_market:
+            blocks: list[str] = []
+            if lead_text:
+                blocks.append(lead_text)
+            if sec_data:
+                blocks.append(f"## Key Developments & Data Breakdown\n{sec_data}")
+            if sec_macro:
+                blocks.append(f"## Macroeconomic Context\n{sec_macro}")
+            if sec_policy:
+                blocks.append(f"## Policy & Institutional Dynamics\n{sec_policy}")
+            if sec_market:
+                blocks.append(f"## Market & Cross-Asset Implications\n{sec_market}")
+            assembled_article = "\n\n".join(blocks)
+        else:
+            assembled_article = lead_text
+
         return AIEditorOutput(
             headline_en=self.headline_en.strip(),
             headline_vi=self.headline_vi.strip(),
             summary_vi=self.summary_vi.strip(),
-            article_en=self.article_en.strip(),
+            article_en=assembled_article,
             topic=self.topic,
             event_at=parsed_event_at,
             verification_status=self.verification_status,

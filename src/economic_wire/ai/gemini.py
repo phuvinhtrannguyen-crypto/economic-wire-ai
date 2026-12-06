@@ -372,6 +372,7 @@ class GeminiEditorClient:
             response_mime_type="application/json",
             response_schema=AIEditorResponseSchema,
             temperature=self._temperature,
+            max_output_tokens=4096,
         )
 
         json_attempts = 0
