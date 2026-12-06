@@ -97,8 +97,8 @@ class TestLoadConfigAndSecrets:
         assert cfg.telegram_enabled is False
         assert cfg.settings.max_notifications_per_run == 5
         assert cfg.settings.max_notifications_per_day == 10
-        assert cfg.settings.max_ai_calls_per_run == 15
-        assert cfg.settings.max_ai_calls_per_day == 120
+        assert cfg.settings.max_ai_calls_per_run == 10
+        assert cfg.settings.max_ai_calls_per_day == 100
         assert cfg.settings.max_input_chars == 6000
         assert cfg.settings.max_articles_per_source == 25
         assert cfg.settings.http.timeout_seconds == 15

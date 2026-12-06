@@ -15,8 +15,8 @@ telegram_enabled: false
 
 max_notifications_per_run: 5
 max_notifications_per_day: 10
-max_ai_calls_per_run: 15
-max_ai_calls_per_day: 120
+max_ai_calls_per_run: 10
+max_ai_calls_per_day: 100
 max_input_chars: 6000
 max_articles_per_source: 25
 

@@ -60,6 +60,7 @@ from economic_wire.pipeline.deduplicate import DeduplicationResult, deduplicate_
 from economic_wire.pipeline.evidence import EvidenceBundle, build_evidence_bundle
 from economic_wire.pipeline.normalize import normalize_articles
 from economic_wire.pipeline.quality_gate import QualityGateResult, evaluate_quality_gates
+from economic_wire.pipeline.score import compute_score
 from economic_wire.storage.repository import LocalDryRunRepository, RepositoryProtocol
 
 logger = logging.getLogger(__name__)
@@ -305,20 +306,67 @@ async def run_hourly_job(
         if card_out_dir is None and isinstance(repo, LocalDryRunRepository):
             card_out_dir = repo.output_dir / "cards"
 
-        # 6. Evidence -> AI -> Score & Gate -> Content -> PNG Card -> Draft -> Outbox
+        # 6. Pre-AI heuristic gate & priority ordering -> Evidence -> AI -> Score & Gate -> Draft
+        excerpt_limit = min(config.settings.max_input_chars, 1800)
+        prepared_candidates: list[
+            tuple[
+                EventCluster,
+                str,
+                DraftRecord | None,
+                EvidenceBundle,
+                AIEditorOutput | None,
+                ScoreBreakdown,
+            ]
+        ] = []
         for cluster in persisted_clusters:
             idempotency_key = f"{cluster.cluster_key}:v{cluster.revision}"
             existing_draft = repo.get_draft_by_idempotency_key(idempotency_key)
+            bundle = build_evidence_bundle(cluster, max_excerpt_chars=excerpt_limit)
+            cached_output = repo.get_ai_cache(bundle.evidence_hash, model_id, PROMPT_VERSION)
+            pre_score = compute_score(cluster, bundle, None, effective_scoring, now=ref_now)
 
-            bundle: EvidenceBundle = build_evidence_bundle(
-                cluster, max_excerpt_chars=config.settings.max_input_chars
+            if cached_output is None and existing_draft is None and should_call_ai:
+                is_stale_discovery = (
+                    bundle.baseline_verification == VerificationStatus.UNVERIFIED
+                    and RiskFlag.DISCOVERY_ONLY_SOURCE in bundle.risk_flags
+                    and RiskFlag.STALE_NEWS in bundle.risk_flags
+                )
+                is_stale_non_official = (
+                    RiskFlag.STALE_NEWS in bundle.risk_flags and not bundle.has_official_primary
+                )
+                is_low_signal_other = (
+                    bundle.baseline_verification == VerificationStatus.UNVERIFIED
+                    and pre_score.total_score < 32
+                    and cluster.topic not in effective_scoring.priority_topics
+                )
+                if is_stale_discovery or is_stale_non_official or is_low_signal_other:
+                    continue
+
+            prepared_candidates.append(
+                (cluster, idempotency_key, existing_draft, bundle, cached_output, pre_score)
             )
+
+        prepared_candidates.sort(
+            key=lambda item: (
+                0 if item[4] is not None else 1,
+                0 if item[3].baseline_verification == VerificationStatus.VERIFIED else 1,
+                0 if item[3].has_official_primary else 1,
+                -item[5].total_score,
+                -(item[0].event_at or item[0].last_updated_at).timestamp(),
+            )
+        )
+
+        for (
+            cluster,
+            idempotency_key,
+            existing_draft,
+            bundle,
+            ai_output,
+            _pre_score,
+        ) in prepared_candidates:
             ev_items = bundle.evidence_items
             ev_hash = bundle.evidence_hash
 
-            ai_output: AIEditorOutput | None = repo.get_ai_cache(
-                ev_hash, model_id, PROMPT_VERSION
-            )
             if ai_output is not None:
                 run_summary.ai_cache_hits += 1
             elif should_call_ai:
@@ -547,6 +595,7 @@ async def run_hourly_job(
                 dry_run=effective_dry_run,
                 now=ref_now,
                 enforce_hour=True,
+                suppress_telegram=bootstrap_completed_now,
                 telegram_client=telegram_client,
                 output_dir=card_out_dir,
             )

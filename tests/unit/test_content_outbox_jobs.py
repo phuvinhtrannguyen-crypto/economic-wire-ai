@@ -761,7 +761,17 @@ class TestDailyRecapAndHourlyJobs:
     async def test_hourly_job_pipeline_bootstrap_and_fail_safe(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # First bootstrap after 20:00 ICT (13:30 UTC): daily_recap must stay suppressed.
+        vn_evening = datetime(2026, 12, 6, 13, 30, tzinfo=UTC)
+        vn_daytime_next = datetime(2026, 12, 7, 5, 7, tzinfo=UTC)
         art = _make_article()
+        art = art.model_copy(
+            update={
+                "published_at": vn_evening - timedelta(minutes=30),
+                "fetched_at": vn_evening - timedelta(minutes=25),
+                "event_at": vn_evening - timedelta(minutes=30),
+            }
+        )
         raw_art = RawArticle(
             source_id="fed_press",
             source_name="Federal Reserve",
@@ -769,6 +779,8 @@ class TestDailyRecapAndHourlyJobs:
             trust_tier=TrustTier.OFFICIAL_PRIMARY,
             url=art.canonical_url,
             title=art.title,
+            published_at=art.published_at,
+            fetched_at=art.fetched_at,
         )
         batch = CrawlBatchResult(
             articles=[raw_art],
@@ -782,6 +794,8 @@ class TestDailyRecapAndHourlyJobs:
             independent_group_keys=["fed_press"],
             has_official_primary=True,
             verification_status=VerificationStatus.VERIFIED,
+            event_at=art.event_at,
+            last_updated_at=vn_evening,
         )
         bundle = EvidenceBundle(
             cluster_id=cluster.id,
@@ -832,7 +846,7 @@ class TestDailyRecapAndHourlyJobs:
         repo = LocalDryRunRepository(output_dir=tmp_path)
 
         # First run: bootstrap_completed is False -> sets watermark, suppresses outbox enqueue
-        res1 = await hourly_mod.run_hourly_job(cfg, repo, dry_run=True)
+        res1 = await hourly_mod.run_hourly_job(cfg, repo, dry_run=True, now=vn_evening)
         assert res1.bootstrap_completed_now is True
         assert res1.run.status == RunStatus.SUCCEEDED
         assert res1.run.drafts_created == 1
@@ -873,7 +887,7 @@ class TestDailyRecapAndHourlyJobs:
                 )
 
         res2 = await hourly_mod.run_hourly_job(
-            cfg, repo, dry_run=True, with_ai=True, ai_client=_FakeAI()
+            cfg, repo, dry_run=True, with_ai=True, ai_client=_FakeAI(), now=vn_daytime_next
         )
         assert res2.bootstrap_completed_now is False
         assert res2.run.ai_calls_used == 1
@@ -884,6 +898,159 @@ class TestDailyRecapAndHourlyJobs:
         prod_cfg = AppConfig.model_validate({**cfg.model_dump(), "dry_run": False})
         with pytest.raises(ConfigError):
             await hourly_mod.run_hourly_job(prod_cfg, repo, dry_run=False)
+
+    async def test_hourly_job_prioritizes_verified_official_and_skips_stale_discovery(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        now = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+        stale_art = NormalizedArticle(
+            source_id="reuters_gnews",
+            source_name="Google News",
+            source_type=SourceType.RSS,
+            trust_tier=TrustTier.DISCOVERY_ONLY,
+            raw_url="https://news.google.com/rss/articles/stale1",
+            canonical_url="https://news.google.com/rss/articles/stale1",
+            title="Old rumor about minor index",
+            normalized_title="old rumor about minor index",
+            summary_excerpt="Brief snippet only.",
+            content_hash="h-stale",
+            title_hash="t-stale",
+            topic=Topic.OTHER,
+            independent_group_key="reuters",
+            is_discovery_only=True,
+            published_at=now - timedelta(days=4),
+            fetched_at=now,
+            event_at=now - timedelta(days=4),
+        )
+        low_art = NormalizedArticle(
+            source_id="cnbc_markets",
+            source_name="CNBC",
+            source_type=SourceType.RSS,
+            trust_tier=TrustTier.REPUTABLE_MEDIA,
+            raw_url="https://www.cnbc.com/minor-corporate",
+            canonical_url="https://www.cnbc.com/minor-corporate",
+            title="Retailer updates store hours",
+            normalized_title="retailer updates store hours",
+            summary_excerpt="Routine corporate announcement with no macro figures.",
+            content_hash="h-low",
+            title_hash="t-low",
+            topic=Topic.CORPORATE,
+            independent_group_key="host:cnbc.com",
+            published_at=now - timedelta(hours=3),
+            fetched_at=now,
+            event_at=now - timedelta(hours=3),
+        )
+        fed_art = _make_article()
+        fed_art = fed_art.model_copy(
+            update={
+                "published_at": now - timedelta(minutes=30),
+                "event_at": now - timedelta(minutes=30),
+            }
+        )
+
+        stale_cluster = EventCluster(
+            cluster_key="stale-rumor",
+            canonical_title=stale_art.title,
+            topic=Topic.OTHER,
+            articles=[stale_art],
+            independent_group_keys=["reuters"],
+            has_official_primary=False,
+            verification_status=VerificationStatus.UNVERIFIED,
+            event_at=stale_art.event_at,
+            last_updated_at=now,
+        )
+        low_cluster = EventCluster(
+            cluster_key="corp-routine",
+            canonical_title=low_art.title,
+            topic=Topic.CORPORATE,
+            articles=[low_art],
+            independent_group_keys=["host:cnbc.com"],
+            has_official_primary=False,
+            verification_status=VerificationStatus.NEEDS_REVIEW,
+            event_at=low_art.event_at,
+            last_updated_at=now,
+        )
+        fed_cluster = EventCluster(
+            cluster_key="fed-priority",
+            canonical_title=fed_art.title,
+            topic=Topic.MONETARY_POLICY,
+            articles=[fed_art],
+            independent_group_keys=["host:federalreserve.gov"],
+            has_official_primary=True,
+            verification_status=VerificationStatus.VERIFIED,
+            event_at=fed_art.event_at,
+            last_updated_at=now,
+        )
+
+        async def _fake_crawl(*_a: Any, **_kw: Any) -> CrawlBatchResult:
+            return CrawlBatchResult(
+                articles=[],
+                source_results={
+                    "fed_press": SourceCrawlHealth(source_id="fed_press", success=True)
+                },
+            )
+
+        monkeypatch.setattr(hourly_mod, "merge_source_overrides", lambda s, _o: s)
+        monkeypatch.setattr(hourly_mod, "crawl_all_sources", _fake_crawl)
+        monkeypatch.setattr(
+            hourly_mod,
+            "normalize_articles",
+            lambda *_a, **_kw: [stale_art, low_art, fed_art],
+        )
+        monkeypatch.setattr(
+            hourly_mod,
+            "deduplicate_articles",
+            lambda arts, **_kw: DeduplicationResult(unique_articles=arts),
+        )
+        # Deliberately put stale & low-priority clusters BEFORE fed_cluster
+        monkeypatch.setattr(
+            hourly_mod,
+            "cluster_events",
+            lambda *_a: ClusterResult(
+                clusters=[stale_cluster, low_cluster, fed_cluster],
+                new_clusters=[stale_cluster, low_cluster, fed_cluster],
+            ),
+        )
+
+        called_keys: list[str] = []
+
+        class _TrackingAI:
+            async def edit_cluster(
+                self, cl: EventCluster, _ev: Any
+            ) -> AIInvocationResult:
+                called_keys.append(cl.cluster_key)
+                return AIInvocationResult(
+                    output=AIEditorOutput(
+                        headline_en="Fed Holds Rates Steady",
+                        headline_vi="Fed giữ nguyên lãi suất",
+                        summary_vi="FOMC giữ nguyên lãi suất ở mức 4.25%-4.50%.",
+                        topic=Topic.MONETARY_POLICY,
+                        verification_status=VerificationStatus.VERIFIED,
+                        claims=[
+                            Claim(
+                                text="Fed holds rates.",
+                                evidence_ids=["ev-1"],
+                                kind=ClaimKind.FACT,
+                            )
+                        ],
+                        importance_components=ImportanceComponents(
+                            economic_impact=26, timeliness=18, audience_relevance=9, novelty=8
+                        ),
+                        post_en="Fed holds rates steady.",
+                        post_vi="Fed giữ nguyên lãi suất.",
+                        card_headline="Fed Holds Rates",
+                    )
+                )
+
+        cfg = load_config(
+            CONFIG_DIR, env={"DRY_RUN": "true", "MAX_AI_CALLS_PER_RUN": "1"}
+        )
+        repo = LocalDryRunRepository(output_dir=tmp_path)
+        res = await hourly_mod.run_hourly_job(
+            cfg, repo, dry_run=True, with_ai=True, ai_client=_TrackingAI(), now=now
+        )
+        assert res.run.ai_calls_used == 1
+        assert called_keys == ["fed-priority"]
 
     def test_cli_check_config_and_retention(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]

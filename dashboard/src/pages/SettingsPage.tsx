@@ -31,8 +31,8 @@ const DEFAULT_SETTINGS: SettingsFormState = {
   telegram_enabled: false,
   max_notifications_per_run: 5,
   max_notifications_per_day: 10,
-  max_ai_calls_per_run: 15,
-  max_ai_calls_per_day: 120,
+  max_ai_calls_per_run: 10,
+  max_ai_calls_per_day: 100,
   daily_recap_enabled: true,
   daily_recap_hour_local: 20,
   scoring_thresholds: {

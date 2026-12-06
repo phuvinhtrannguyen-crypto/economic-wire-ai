@@ -63,7 +63,7 @@ Kiểm tra thực tế ngày `2026-12-06T11:29Z` bằng `scripts/check_sources.p
 
 ### 3.1. Gặp HTTP 429 (Rate Limit / Quota)
 - **Crawler nguồn tin (`429`):** Crawler tự động đọc header `Retry-After` và exponential backoff tối đa `retry_max_attempts` (3 lần). Nếu vẫn 429, nguồn đó ghi lỗi vào `sources.last_error` và `runs.source_errors`, các nguồn khác vẫn chạy bình thường. Bạn có thể tăng `min_interval_seconds` trong [`config/sources.yaml`](../config/sources.yaml) hoặc tắt tạm nguồn ở trang **Nguồn tin**.
-- **Gemini API (`429 RESOURCE_EXHAUSTED`):** `GeminiEditorClient` tự backoff và nếu vẫn hết quota sẽ dừng gọi AI cho phần còn lại của lượt chạy (`quota_exhausted=true`), giữ nguyên các `events` đã thu thập để lượt sau xử lý tiếp mà **không bịa nội dung**. Cách giảm tải: vào trang **Cài đặt** giảm `max_ai_calls_per_run` (vd từ `15` xuống `8`) hoặc `max_ai_calls_per_day` (vd `60`).
+- **Gemini API (`429 RESOURCE_EXHAUSTED`):** `GeminiEditorClient` giãn nhịp tối thiểu `5.5s/request` (tối đa ~10 RPM) và tự backoff nếu gặp 429; khi vẫn hết quota sẽ dừng gọi AI cho phần còn lại của lượt chạy (`quota_exhausted=true`), giữ nguyên các `events` đã thu thập để lượt sau xử lý tiếp mà **không bịa nội dung**. Cách giảm tải thêm: vào trang **Cài đặt** giảm `max_ai_calls_per_run` (mặc định `10`, có thể hạ xuống `6`) hoặc `max_ai_calls_per_day` (mặc định `100`, có thể hạ xuống `60`).
 - **Telegram Bot API (`429`):** Outbox tôn trọng chính xác `parameters.retry_after` từ Telegram, hẹn `next_retry_at` sang lượt chạy sau. Bạn có thể giảm `max_notifications_per_run` / `max_notifications_per_day` trong trang **Cài đặt**.
 
 ### 3.2. Nguồn tin lỗi liên tiếp (`consecutive_failures > 0`)

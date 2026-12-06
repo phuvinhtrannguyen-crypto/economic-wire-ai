@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import unicodedata
 from datetime import UTC, datetime, timedelta
@@ -758,10 +759,95 @@ class TestAIEditorAndGeminiClient:
         assert isinstance(mock_res, AIInvocationResult)
         assert mock_res.output is not None
 
-        # Prompt payload safety check
+        # Prompt payload safety & compact JSON check
         prompt_payload = build_editor_prompt_payload(cluster, evidence)
         assert "<UNTRUSTED_EVIDENCE_DATA>" in prompt_payload
+        assert "\n  \"" not in prompt_payload
         assert secret_key not in prompt_payload
+
+    async def test_gemini_rpm_pacing_spaces_requests_and_sliding_window(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        now = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
+        raw = _make_raw(
+            source_id="fed_press",
+            source_type=SourceType.RSS,
+            trust_tier=TrustTier.OFFICIAL_PRIMARY,
+            url="https://www.federalreserve.gov/newsevents/pressreleases/monetary20261206x.htm",
+            title="Federal Reserve maintains policy rate at 4.25%-4.50%",
+            summary_raw="FOMC held target range at 4.25%-4.50%.",
+            published_at=now,
+            fetched_at=now,
+        )
+        cluster = cluster_events(normalize_articles([raw])).clusters[0]
+        evidence = build_evidence_bundle(cluster)
+        valid_schema = AIEditorResponseSchema(
+            headline_en="Fed Holds Policy Rate",
+            headline_vi="Fed giữ nguyên lãi suất điều hành",
+            summary_vi="FOMC giữ nguyên lãi suất 4.25%-4.50%.",
+            topic=Topic.MONETARY_POLICY,
+            verification_status=VerificationStatus.VERIFIED,
+            claims=[
+                ClaimSchema(
+                    text="FOMC held target range at 4.25%-4.50%.",
+                    evidence_ids=["ev-1"],
+                    kind=ClaimKind.FACT,
+                )
+            ],
+            key_figures=[
+                KeyFigureSchema(
+                    label="Fed Funds Rate",
+                    value="4.25%-4.50%",
+                    unit="%",
+                    period="2026-12",
+                    evidence_ids=["ev-1"],
+                )
+            ],
+            importance_components=ImportanceComponentsSchema(
+                economic_impact=25, timeliness=18, audience_relevance=9, novelty=8
+            ),
+            post_en="Fed holds target range at 4.25%-4.50%.",
+            post_vi="Fed giữ nguyên lãi suất 4.25%-4.50%.",
+            card_headline="Fed Holds Rate",
+            card_metric="4.25%-4.50%",
+        )
+
+        async def ok_handler(**_kwargs: Any) -> Any:
+            return SimpleNamespace(
+                parsed=valid_schema,
+                text="",
+                usage_metadata=SimpleNamespace(
+                    prompt_token_count=80, candidates_token_count=40, total_token_count=120
+                ),
+            )
+
+        fake_client, _ = _make_fake_genai_client(ok_handler)
+        clock = {"t": 100.0}
+        sleeps: list[float] = []
+
+        async def _fake_sleep(secs: float) -> None:
+            sleeps.append(round(secs, 3))
+            clock["t"] += secs
+
+        monkeypatch.setattr(asyncio, "sleep", _fake_sleep)
+        monkeypatch.setattr(
+            asyncio.get_running_loop(), "time", lambda: clock["t"]
+        )
+
+        paced = GeminiEditorClient(
+            api_key="AIzaTestPaceKey123",
+            model="gemini-3.5-flash-lite",
+            min_request_interval_seconds=5.5,
+            max_requests_per_minute=2,
+            client=fake_client,
+        )
+        await paced.edit_cluster(cluster, evidence)
+        await paced.edit_cluster(cluster, evidence)
+        await paced.edit_cluster(cluster, evidence)
+
+        # Call 2 waits 5.5s; Call 3 hits 2-per-60s window and waits remaining ~54.55s
+        assert sleeps[0] == pytest.approx(5.5, abs=0.05)
+        assert sleeps[1] >= 54.0
 
 
 class TestScoringAndQualityGates:

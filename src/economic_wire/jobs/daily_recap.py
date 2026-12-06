@@ -55,6 +55,7 @@ async def run_daily_recap_job(
     dry_run: bool | None = None,
     now: datetime | None = None,
     enforce_hour: bool = True,
+    suppress_telegram: bool = False,
     telegram_client: TelegramClient | None = None,
     output_dir: Path | None = None,
 ) -> DailyRecapJobResult:
@@ -172,7 +173,7 @@ async def run_daily_recap_job(
     enqueued = False
     dispatched = False
 
-    if telegram_enabled and bootstrap_completed:
+    if telegram_enabled and bootstrap_completed and not suppress_telegram:
         chat_id = (
             config.telegram_chat_id.get_secret_value()
             if config.telegram_chat_id

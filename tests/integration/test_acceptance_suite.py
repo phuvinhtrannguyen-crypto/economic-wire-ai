@@ -1129,7 +1129,8 @@ class TestAcceptanceSuite23:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """[Mục 16 #14] Chạy run_hourly_job 2 lần -> không duplicate event/draft/outbox."""
-        now = datetime.now(UTC)
+        # Fixed 12:07 ICT (05:07 UTC) so daily_recap (20:00 ICT) does not vary by clock time.
+        now = datetime(2026, 12, 6, 5, 7, tzinfo=UTC)
         raw = _make_raw(
             source_id="fed_press",
             source_guid="fed-idem-2026-12",
@@ -1636,7 +1637,7 @@ class TestAcceptanceSuite23:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """[Seam 1c] Override scoring_thresholds trong app_settings có hiệu lực ở lượt chạy sau."""
-        now = datetime.now(UTC)
+        now = datetime(2026, 12, 6, 5, 7, tzinfo=UTC)
         raw = _make_raw(published_at=now - timedelta(minutes=10), fetched_at=now)
 
         async def _fake_crawl(*_a: Any, **_kw: Any) -> CrawlBatchResult:
