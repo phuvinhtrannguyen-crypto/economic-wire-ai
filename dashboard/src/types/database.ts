@@ -85,6 +85,14 @@ export interface KeyFigureItem {
   evidence_ids?: string[];
 }
 
+export interface SuggestedImageItem {
+  url: string;
+  thumb_url?: string;
+  title?: string;
+  source?: string;
+  license?: string;
+}
+
 export interface EvidenceItem {
   evidence_id: string;
   article_id?: string;
@@ -140,6 +148,10 @@ export interface DraftRow {
   card_template: CardTemplate;
   card_storage_path: string | null;
   card_alt_text: string;
+  source_image_url?: string | null;
+  suggested_images?: SuggestedImageItem[];
+  image_search_queries?: string[];
+  reply_source_text?: string;
   primary_source_url: string;
   primary_source_name: string;
   claims: ClaimItem[];

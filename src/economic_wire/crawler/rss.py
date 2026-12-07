@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
@@ -29,6 +30,50 @@ from economic_wire.models import (
 _RSS_ACCEPT = (
     "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
 )
+_IMG_SRC_RE = re.compile(r'<img\b[^>]*\bsrc=["\']([^"\']+)["\']', re.IGNORECASE)
+_SKIP_IMG_RE = re.compile(r"(?:\.gif$|\.svg$|1x1|pixel|tracker|spacer|feedburner)", re.IGNORECASE)
+
+
+def _extract_entry_image_url(entry: Mapping[str, Any], base_url: str) -> str | None:
+    """Extract real article thumbnail URL from RSS media tags, enclosures, or inline <img>."""
+    candidates: list[str] = []
+    for key in ("media_content", "media_thumbnail", "enclosures"):
+        items = entry.get(key)
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, Mapping):
+                    u = item.get("url") or item.get("href")
+                    mtype = str(item.get("type") or "")
+                    if (
+                        isinstance(u, str)
+                        and u.strip()
+                        and (not mtype or mtype.startswith("image/"))
+                    ):
+                        candidates.append(u.strip())
+
+    links = entry.get("links")
+    if isinstance(links, list):
+        for lnk in links:
+            if isinstance(lnk, Mapping) and str(lnk.get("type") or "").startswith("image/"):
+                href = lnk.get("href")
+                if isinstance(href, str) and href.strip():
+                    candidates.append(href.strip())
+
+    for html_key in ("summary", "description"):
+        raw_html = entry.get(html_key)
+        if isinstance(raw_html, str) and "<img" in raw_html.lower():
+            for match in _IMG_SRC_RE.finditer(raw_html):
+                candidates.append(match.group(1).strip())
+
+    for cand in candidates:
+        joined = urljoin(base_url, cand)
+        if _SKIP_IMG_RE.search(joined):
+            continue
+        try:
+            return validate_http_url(joined)
+        except ValueError:
+            continue
+    return None
 
 
 def _extract_entry_datetime(
@@ -236,9 +281,12 @@ async def fetch_rss_source(
         )
 
         origin_publisher, origin_url = _extract_origin_publisher(entry, source)
+        entry_image_url = _extract_entry_image_url(entry, resp.final_url)
         metadata: dict[str, Any] = {}
         if origin_url:
             metadata["origin_url"] = origin_url
+        if entry_image_url:
+            metadata["image_url"] = entry_image_url
         if version:
             metadata["feed_version"] = version
 

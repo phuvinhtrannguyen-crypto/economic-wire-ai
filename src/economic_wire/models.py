@@ -258,6 +258,7 @@ class NormalizedArticle(BaseModel):
     is_discovery_only: bool = False
     has_reliable_timestamp: bool = True
     prompt_injection_flagged: bool = False
+    image_url: str | None = None
     published_at: OptionalUtcDatetime = None
     updated_at: OptionalUtcDatetime = None
     fetched_at: UtcDatetime = Field(default_factory=utc_now)
@@ -303,11 +304,21 @@ class ImportanceComponents(BaseModel):
     novelty: int = Field(ge=0, le=10)
 
 
+class SuggestedImage(BaseModel):
+    url: HttpUrlStr
+    thumb_url: str = ""
+    title: str = ""
+    source: str = ""
+    license: str = ""
+
+
 class AIEditorOutput(BaseModel):
     headline_en: str = Field(min_length=1)
     headline_vi: str = Field(min_length=1)
     summary_vi: str = Field(min_length=1)
     article_en: str = ""
+    x_worthiness: Literal["high", "medium", "skip"] = "high"
+    image_search_queries: list[str] = Field(default_factory=list)
     topic: Topic
     event_at: OptionalUtcDatetime = None
     verification_status: VerificationStatus
@@ -398,6 +409,10 @@ class DraftRecord(BaseModel):
     card_template: CardTemplate = CardTemplate.STANDARD_HEADLINE
     card_storage_path: str | None = None
     card_alt_text: str = ""
+    source_image_url: str | None = None
+    suggested_images: list[SuggestedImage] = Field(default_factory=list)
+    image_search_queries: list[str] = Field(default_factory=list)
+    reply_source_text: str = ""
     primary_source_url: HttpUrlStr
     primary_source_name: str = ""
     claims: list[Claim] = Field(default_factory=list)

@@ -21,6 +21,7 @@ from economic_wire.config import (
     ScoringThresholdsConfig,
     validate_production_secrets,
 )
+from economic_wire.content.photos import suggest_real_photos_for_cluster
 from economic_wire.content.post import build_post_package
 from economic_wire.content.render import render_card
 from economic_wire.crawler.enrich import enrich_cluster_articles
@@ -67,6 +68,7 @@ from economic_wire.pipeline.evidence import EvidenceBundle, build_evidence_bundl
 from economic_wire.pipeline.normalize import normalize_articles
 from economic_wire.pipeline.quality_gate import QualityGateResult, evaluate_quality_gates
 from economic_wire.pipeline.score import compute_score
+from economic_wire.pipeline.x_filter import is_cluster_x_worthy
 from economic_wire.storage.repository import LocalDryRunRepository, RepositoryProtocol
 
 logger = logging.getLogger(__name__)
@@ -334,10 +336,14 @@ async def run_hourly_job(
             ]
         ] = []
         for cluster in persisted_clusters:
+            x_ok, _x_reason = is_cluster_x_worthy(cluster, now=ref_now)
+            if not x_ok:
+                continue
+
             idempotency_key = f"{cluster.cluster_key}:v{cluster.revision}"
             existing_draft = repo.get_draft_by_idempotency_key(idempotency_key)
             desk = get_country_desk(cluster.region)
-            cache_ver = f"{PROMPT_VERSION}:{desk.article_language}"
+            cache_ver = f"{PROMPT_VERSION}:x_v3:{desk.article_language}"
             bundle = build_evidence_bundle(cluster, max_excerpt_chars=excerpt_limit)
             cached_output = repo.get_ai_cache(bundle.evidence_hash, model_id, cache_ver)
             pre_score = compute_score(cluster, bundle, None, effective_scoring, now=ref_now)
@@ -388,7 +394,7 @@ async def run_hourly_job(
             _pre_score,
         ) in prepared_candidates:
             desk = get_country_desk(cluster.region)
-            cache_ver = f"{PROMPT_VERSION}:{desk.article_language}"
+            cache_ver = f"{PROMPT_VERSION}:x_v3:{desk.article_language}"
             ev_items = bundle.evidence_items
             ev_hash = bundle.evidence_hash
 
@@ -435,6 +441,9 @@ async def run_hourly_job(
             else:
                 ai_output = _build_offline_dry_run_ai_output(cluster, ev_items)
 
+            if ai_output.x_worthiness == "skip":
+                continue
+
             gate_result: QualityGateResult = evaluate_quality_gates(
                 cluster, bundle, ai_output, effective_scoring, now=ref_now
             )
@@ -442,14 +451,16 @@ async def run_hourly_job(
             if not score.eligible_dashboard:
                 continue
 
+            primary_url, primary_name = _extract_primary_source(cluster)
             post_pkg = build_post_package(
                 cluster,
                 ai_output,
                 gate_result,
                 brand_name=brand_name,
+                embed_url_in_main_post=False,
+                source_name=primary_name,
+                article_language=desk.article_language,
             )
-
-            primary_url, primary_name = _extract_primary_source(cluster)
             if post_pkg.primary_source_url:
                 primary_url = post_pkg.primary_source_url
 
@@ -464,48 +475,58 @@ async def run_hourly_job(
                 else uuid5(NAMESPACE_URL, idempotency_key)
             )
             card_headline = ai_output.card_headline.strip() or ai_output.headline_en
-            card_subtitle = (
-                ai_output.headline_vi.strip()
-                if ai_output.headline_vi.strip().lower() != card_headline.lower()
-                else ai_output.summary_vi.strip()
-            )
-            _rcount, _rmins, read_time_label = compute_reading_stats(
-                ai_output.article_en, desk.article_language
-            )
             metric_value = ai_output.card_metric.strip()
-            metric_label = (
-                ai_output.key_figures[0].label
-                if ai_output.key_figures
-                else ("KEY METRIC" if metric_value else "")
-            )
-            bullets = [c.text for c in ai_output.claims[:3]]
-            card_lang = (
-                PostLanguage.VI if desk.article_language == "vi" else PostLanguage.EN
+
+            source_img_url, suggested_imgs, img_queries = await suggest_real_photos_for_cluster(
+                cluster,
+                ai_output.image_search_queries,
+                fetch_remote=(not effective_dry_run),
             )
 
-            card_req = CardRenderRequest(
-                draft_id=draft_id,
-                revision=cluster.revision,
-                template=template,
-                brand_name=brand_name,
-                topic=ai_output.topic,
-                region=desk.region,
-                article_language=desk.article_language,
-                headline=card_headline,
-                subtitle=card_subtitle,
-                read_time_label=read_time_label,
-                metric_label=metric_label,
-                metric_value=metric_value,
-                bullet_points=bullets,
-                source_attribution=primary_name or primary_url,
-                timestamp_label=_format_card_timestamp(
-                    cluster.event_at or cluster.last_updated_at, tz_name
-                ),
-                verification_badge=final_verification,
-                language=card_lang,
-            )
-            card_res = render_card(card_req, output_dir=card_out_dir)
-            storage_path = repo.upload_card_png(card_res.storage_path, card_res.png_bytes)
+            storage_path: str | None = None
+            alt_text = f"{brand_name} ({desk.region}): {ai_output.headline_en}"
+            if effective_dry_run:
+                card_subtitle = (
+                    ai_output.headline_vi.strip()
+                    if ai_output.headline_vi.strip().lower() != card_headline.lower()
+                    else ai_output.summary_vi.strip()
+                )
+                _rcount, _rmins, read_time_label = compute_reading_stats(
+                    ai_output.article_en, desk.article_language
+                )
+                metric_label = (
+                    ai_output.key_figures[0].label
+                    if ai_output.key_figures
+                    else ("KEY METRIC" if metric_value else "")
+                )
+                bullets = [c.text for c in ai_output.claims[:3]]
+                card_lang = (
+                    PostLanguage.VI if desk.article_language == "vi" else PostLanguage.EN
+                )
+                card_req = CardRenderRequest(
+                    draft_id=draft_id,
+                    revision=cluster.revision,
+                    template=template,
+                    brand_name=brand_name,
+                    topic=ai_output.topic,
+                    region=desk.region,
+                    article_language=desk.article_language,
+                    headline=card_headline,
+                    subtitle=card_subtitle,
+                    read_time_label=read_time_label,
+                    metric_label=metric_label,
+                    metric_value=metric_value,
+                    bullet_points=bullets,
+                    source_attribution=primary_name or primary_url,
+                    timestamp_label=_format_card_timestamp(
+                        cluster.event_at or cluster.last_updated_at, tz_name
+                    ),
+                    verification_badge=final_verification,
+                    language=card_lang,
+                )
+                card_res = render_card(card_req, output_dir=card_out_dir)
+                storage_path = repo.upload_card_png(card_res.storage_path, card_res.png_bytes)
+                alt_text = card_res.alt_text
 
             draft = DraftRecord(
                 id=draft_id,
@@ -530,7 +551,11 @@ async def run_hourly_job(
                 card_metric=metric_value,
                 card_template=template,
                 card_storage_path=storage_path,
-                card_alt_text=card_res.alt_text,
+                card_alt_text=alt_text,
+                source_image_url=source_img_url,
+                suggested_images=suggested_imgs,
+                image_search_queries=img_queries,
+                reply_source_text=post_pkg.reply_source_text,
                 primary_source_url=primary_url,
                 primary_source_name=primary_name,
                 claims=ai_output.claims,

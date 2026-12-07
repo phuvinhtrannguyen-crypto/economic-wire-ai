@@ -8,6 +8,7 @@ import { useToast } from './ToastProvider';
 interface NewsCardImageProps {
   client: SupabaseClient;
   storagePath: string | null;
+  externalImageUrl?: string | null;
   altText: string;
   draftId: string;
   compact?: boolean;
@@ -17,6 +18,7 @@ interface NewsCardImageProps {
 export function NewsCardImage({
   client,
   storagePath,
+  externalImageUrl = null,
   altText,
   draftId,
   compact = false,
@@ -28,6 +30,14 @@ export function NewsCardImage({
   const [loading, setLoading] = useState<boolean>(false);
   const [downloading, setDownloading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [extFailed, setExtFailed] = useState<boolean>(false);
+
+  const isCustomUpload = Boolean(storagePath && storagePath.includes('custom-'));
+  const preferExternal = Boolean(externalImageUrl && !extFailed && !isCustomUpload);
+
+  useEffect(() => {
+    setExtFailed(false);
+  }, [externalImageUrl]);
 
   const loadSignedUrl = useCallback(
     async (forceRefresh = false) => {
@@ -103,6 +113,31 @@ export function NewsCardImage({
     showToast(ok ? 'Đã sao chép Alt Text.' : 'Không thể sao chép Alt Text.', ok ? 'success' : 'error');
   };
 
+  if (preferExternal && externalImageUrl) {
+    return (
+      <div className="stack">
+        <div
+          style={{
+            position: 'relative',
+            aspectRatio: '16 / 9',
+            borderRadius: 'var(--radius-sm)',
+            overflow: 'hidden',
+            background: '#0b1220',
+            border: '1px solid var(--border-subtle)',
+          }}
+        >
+          <img
+            src={externalImageUrl}
+            alt={altText || 'Editorial photo'}
+            loading="lazy"
+            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+            onError={() => setExtFailed(true)}
+          />
+        </div>
+      </div>
+    );
+  }
+
   if (!storagePath) {
     return (
       <div
@@ -118,7 +153,7 @@ export function NewsCardImage({
         }}
       >
         <ImageIcon size={compact ? 20 : 28} />
-        <span style={{ fontSize: 12 }}>Chưa có ảnh News Card PNG</span>
+        <span style={{ fontSize: 12 }}>Chọn ảnh thật từ gợi ý hoặc dán từ Google Images</span>
       </div>
     );
   }

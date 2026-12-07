@@ -32,6 +32,22 @@ function makeMockDraft(overrides: Partial<DraftRow> = {}): DraftRow {
     card_template: 'MACRO_DATA',
     card_storage_path: '11111111-1111-4111-8111-111111111111/rev-1.png',
     card_alt_text: 'US CPI November card',
+    source_image_url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Eccles_Building.jpg/1280px-Eccles_Building.jpg',
+    suggested_images: [
+      {
+        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Eccles_Building.jpg/1280px-Eccles_Building.jpg',
+        thumb_url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Eccles_Building.jpg/1280px-Eccles_Building.jpg',
+        title: 'Federal Reserve Eccles Building',
+        source: 'Wikimedia Commons',
+        license: 'CC BY-SA',
+      },
+    ],
+    image_search_queries: [
+      'Jerome Powell Federal Reserve press conference',
+      'US Bureau of Labor Statistics inflation report',
+    ],
+    reply_source_text:
+      'Source: U.S. Bureau of Labor Statistics — https://www.bls.gov/news.release/cpi.nr0.htm',
     primary_source_url: 'https://www.bls.gov/news.release/cpi.nr0.htm',
     primary_source_name: 'U.S. Bureau of Labor Statistics',
     claims: [
@@ -510,7 +526,12 @@ describe('Dashboard Views & Guards', () => {
     expect(
       screen.getByRole('heading', { name: /Key Developments & Data Breakdown/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Copy Full Article/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy X Long-Post/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy Ảnh sang X/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy Reply Nguồn/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Jerome Powell Federal Reserve press conference/i }),
+    ).toBeInTheDocument();
     expect(document.querySelector('script')).toBeNull();
     expect(document.querySelector('img[src="x"]')).toBeNull();
 

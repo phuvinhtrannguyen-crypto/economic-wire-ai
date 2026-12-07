@@ -475,12 +475,19 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
                 ? draft.headline_vi
                 : '';
 
+            const realThumbUrl =
+              draft.source_image_url || draft.suggested_images?.[0]?.url || null;
+            const hookPreview =
+              (draft.article_en || '').split('\n').find((l) => l.trim() && !l.startsWith('#')) ||
+              draft.summary_vi;
+
             return (
               <article key={draft.id} className="card stack">
                 <Link to={`/drafts/${draft.id}`} className="inbox-cover-link">
                   <NewsCardImage
                     client={client}
                     storagePath={draft.card_storage_path}
+                    externalImageUrl={realThumbUrl}
                     altText={draft.card_alt_text}
                     draftId={draft.id}
                     compact
@@ -525,7 +532,7 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
                       overflow: 'hidden',
                     }}
                   >
-                    {draft.summary_vi}
+                    {hookPreview}
                   </p>
                 </div>
 
@@ -541,21 +548,19 @@ export function InboxPage({ client, onDataLoaded }: InboxPageProps) {
 
                 <div className="row" style={{ marginTop: 'auto' }}>
                   <Link to={`/drafts/${draft.id}`} className="btn btn-primary btn-sm">
-                    <BookOpen size={14} /> Đọc bài báo <ExternalLink size={13} />
+                    <BookOpen size={14} /> Mở X Studio <ExternalLink size={13} />
                   </Link>
                   <button
                     type="button"
                     className="btn btn-sm"
                     onClick={() =>
                       void handleCopyPost(
-                        draft.article_en
-                          ? `${primaryHeadline}\n\n${draft.article_en}`
-                          : draft.summary_vi,
-                        'Full Article',
+                        draft.article_en || draft.post_en || draft.summary_vi,
+                        'X Long-Post',
                       )
                     }
                   >
-                    <Copy size={14} /> Copy Article
+                    <Copy size={14} /> Copy X Long-Post
                   </button>
                   <button
                     type="button"

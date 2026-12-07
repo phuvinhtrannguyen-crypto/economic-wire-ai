@@ -24,7 +24,7 @@ import {
   countArticleUnits,
   formatReadTimeBadge,
 } from '../components/ArticleMarkdown';
-import { NewsCardImage } from '../components/NewsCardImage';
+import { XPhotoStudio } from '../components/XPhotoStudio';
 import {
   DraftStatusBadge,
   ScoreBadge,
@@ -57,7 +57,7 @@ interface DraftDetailPageProps {
   onDataLoaded: () => void;
 }
 
-type PreviewTab = 'en' | 'vi' | 'bilingual' | 'thread';
+type PreviewTab = 'long' | 'en' | 'vi' | 'bilingual' | 'thread';
 
 export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPageProps) {
   const { id } = useParams<{ id: string }>();
@@ -80,7 +80,7 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [postTab, setPostTab] = useState<PreviewTab>('en');
+  const [postTab, setPostTab] = useState<PreviewTab>('long');
   const [editForm, setEditForm] = useState<DraftEditableFields>({
     headline_en: '',
     headline_vi: '',
@@ -381,30 +381,16 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
   const safePublishedXUrl = sanitizeExternalUrl(draft.published_x_url);
   const articleUnits = countArticleUnits(draft.article_en, draft.article_language);
   const editUnits = countArticleUnits(editForm.article_en, draft.article_language);
-  const langCode = (draft.article_language ?? 'en').toLowerCase();
-  const execSummaryTitle =
-    langCode === 'ja'
-      ? 'エグゼクティブ・サマリー'
-      : langCode === 'vi'
-        ? 'Tóm tắt điều hành'
-        : 'Executive Summary';
-  const takeawayTitle =
-    langCode === 'ja'
-      ? '市場・クロスアセットへの示唆'
-      : langCode === 'vi'
-        ? 'Tác động liên thị trường'
-        : 'Market & Cross-Asset Takeaways';
   const primaryTitle = draft.headline_en || draft.headline_vi;
   const deckSubtitle =
     draft.headline_vi && draft.headline_vi !== primaryTitle ? draft.headline_vi : '';
-  const fullArticleCopyPayload = [
-    primaryTitle,
-    deckSubtitle,
-    draft.article_en || draft.summary_vi,
-    safePrimarySourceUrl ? `Source: ${safePrimarySourceUrl}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  const xLongPostPayload = (editForm.article_en || draft.article_en || editForm.post_en).trim();
+  const replySourcePayload = (
+    draft.reply_source_text ||
+    (safePrimarySourceUrl
+      ? `Source: ${draft.primary_source_name || 'Official Wire'} — ${safePrimarySourceUrl}`
+      : '')
+  ).trim();
 
   const scoreBreakdown = draft.score_breakdown ?? {};
   const scoreComponents = [
@@ -443,168 +429,141 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
         </div>
       )}
 
-      <article className="reader-shell" aria-label="Magazine Article Reader">
-        <div className="reader-inner">
+      {/* Header Bar & Quick Workflow Actions */}
+      <section className="card stack">
+        <div className="row">
+          <span className="badge badge-emerald">
+            {getCountryBadgeLabel(draft.region, draft.article_language)}
+          </span>
+          <ScoreBadge score={draft.total_score} isBreaking={draft.is_breaking} />
+          <VerificationBadge status={draft.verification_status} />
+          <DraftStatusBadge status={draft.status} />
+          <span className="badge badge-slate">{getTopicLabel(draft.topic)}</span>
+          <span className="badge badge-cyan mono">
+            <BookOpen size={12} />{' '}
+            {formatReadTimeBadge(articleUnits.count, draft.article_language, articleUnits.isChars)}
+          </span>
+        </div>
+
+        <h1 className="reader-hero-title">{primaryTitle}</h1>
+        {deckSubtitle && <h2 className="reader-hero-deck">{deckSubtitle}</h2>}
+
+        <div className="row-between" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
           <div className="row">
-            <span className="badge badge-emerald">
-              {getCountryBadgeLabel(draft.region, draft.article_language)}
+            <span>
+              Nguồn gốc:{' '}
+              <strong style={{ color: '#e2e8f0' }}>
+                {draft.primary_source_name || 'Primary Wire'}
+              </strong>
             </span>
-            <ScoreBadge score={draft.total_score} isBreaking={draft.is_breaking} />
-            <VerificationBadge status={draft.verification_status} />
-            <DraftStatusBadge status={draft.status} />
-            <span className="badge badge-slate">{getTopicLabel(draft.topic)}</span>
-            <span className="badge badge-cyan mono">
-              <BookOpen size={12} />{' '}
-              {formatReadTimeBadge(articleUnits.count, draft.article_language, articleUnits.isChars)}
-            </span>
-            <span className="badge badge-slate mono">Rev #{draft.revision}</span>
-            <span className="badge badge-slate mono">Lock v{draft.version_lock}</span>
+            {safePrimarySourceUrl && (
+              <a
+                href={safePrimarySourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="row"
+                style={{ gap: 4 }}
+              >
+                Mở link gốc <ExternalLink size={13} />
+              </a>
+            )}
+            <span>· Sự kiện: {formatVnDateTime(draft.event_at)}</span>
           </div>
 
-          <h1 className="reader-hero-title">{primaryTitle}</h1>
-          {deckSubtitle && <h2 className="reader-hero-deck">{deckSubtitle}</h2>}
-
-          <div className="row-between" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            <div className="row">
-              <span>
-                Source: <strong style={{ color: '#e2e8f0' }}>{draft.primary_source_name || 'Primary Wire'}</strong>
-              </span>
-              {safePrimarySourceUrl && (
-                <a
-                  href={safePrimarySourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="row"
-                  style={{ gap: 4 }}
-                >
-                  Original Release <ExternalLink size={13} />
-                </a>
-              )}
-              <span>· Event: {formatVnDateTime(draft.event_at)}</span>
-              <span>· Updated: {formatVnDateTime(draft.updated_at)}</span>
-            </div>
-
+          <div className="row">
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => void handleCopy(fullArticleCopyPayload, 'Full English Article')}
+              onClick={() => void handleCopy(xLongPostPayload, 'X Premium Long-Post')}
             >
-              <Copy size={14} /> Copy Full Article
+              <Copy size={14} /> Copy X Long-Post
             </button>
-          </div>
-
-          <NewsCardImage
-            client={client}
-            storagePath={draft.card_storage_path}
-            altText={draft.card_alt_text}
-            draftId={draft.id}
-            showControls
-          />
-
-          {draft.summary_vi && (
-            <div className="reader-brief-box">
-              <strong style={{ color: '#7dd3fc', display: 'block', marginBottom: 4, fontSize: 12, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                {execSummaryTitle}
-              </strong>
-              {draft.summary_vi}
-            </div>
-          )}
-
-          <ArticleMarkdown
-            articleEn={draft.article_en}
-            fallbackSummary={draft.summary_vi}
-            fallbackClaims={draft.claims}
-          />
-
-          {draft.potential_impact_vi && (
-            <div className="reader-takeaway-box">
-              <strong style={{ color: '#6ee7b7', fontSize: 12.5, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                {takeawayTitle}
-              </strong>
-              <div style={{ fontSize: 14.5, lineHeight: 1.68, color: '#e2e8f0', whiteSpace: 'pre-wrap' }}>
-                {draft.potential_impact_vi}
-              </div>
-            </div>
-          )}
-
-          {draft.published_manual_at && (
-            <div className="banner banner-success">
-              <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
-              <div>
-                Đã đánh dấu đăng X thủ công lúc {formatVnDateTime(draft.published_manual_at)}.
-                {safePublishedXUrl && (
-                  <>
-                    {' '}
-                    <a href={safePublishedXUrl} target="_blank" rel="noopener noreferrer">
-                      Xem bài đã đăng trên X
-                    </a>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
-          <div className="row" style={{ paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-            <button
-              type="button"
-              className="btn btn-success"
-              disabled={saving || draft.status === 'approved'}
-              onClick={() => void handleStatusChange('approved')}
+            <a
+              href="https://x.com/compose/post"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-sm"
             >
-              <Check size={16} /> Duyệt (Approved)
-            </button>
-            <button
-              type="button"
-              className="btn btn-danger"
-              disabled={saving || draft.status === 'rejected'}
-              onClick={() => void handleStatusChange('rejected')}
-            >
-              <XCircle size={16} /> Từ chối (Rejected)
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={saving || draft.status === 'archived'}
-              onClick={() => void handleStatusChange('archived')}
-            >
-              <Archive size={16} /> Lưu trữ (Archived)
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={saving}
-              onClick={() => {
-                setPublishedXUrlError(null);
-                setManualModalOpen(true);
-              }}
-            >
-              <Send size={16} /> Đánh dấu đã đăng X thủ công
-            </button>
+              Mở khung đăng X <ExternalLink size={13} />
+            </a>
           </div>
         </div>
-      </article>
+
+        {draft.published_manual_at && (
+          <div className="banner banner-success">
+            <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+            <div>
+              Đã đánh dấu đăng X thủ công lúc {formatVnDateTime(draft.published_manual_at)}.
+              {safePublishedXUrl && (
+                <>
+                  {' '}
+                  <a href={safePublishedXUrl} target="_blank" rel="noopener noreferrer">
+                    Xem bài đã đăng trên X
+                  </a>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="row" style={{ paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+          <button
+            type="button"
+            className="btn btn-success btn-sm"
+            disabled={saving || draft.status === 'approved'}
+            onClick={() => void handleStatusChange('approved')}
+          >
+            <Check size={15} /> Duyệt (Approved)
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            disabled={saving || draft.status === 'rejected'}
+            onClick={() => void handleStatusChange('rejected')}
+          >
+            <XCircle size={15} /> Từ chối (Rejected)
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={saving || draft.status === 'archived'}
+            onClick={() => void handleStatusChange('archived')}
+          >
+            <Archive size={15} /> Lưu trữ (Archived)
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={saving}
+            onClick={() => {
+              setPublishedXUrlError(null);
+              setManualModalOpen(true);
+            }}
+          >
+            <Send size={15} /> Đánh dấu đã đăng X thủ công
+          </button>
+        </div>
+      </section>
 
       <div className="grid-detail">
-        {/* Left column: Post Copy Switcher, Score & Risk */}
+        {/* Left column: X Publishing Studio (Live X Preview + Real Photo Picker + Reply #1 Source) */}
         <div className="stack">
-          {draft.card_alt_text && (
-            <section className="card stack">
-              <h2 style={{ margin: 0, fontSize: 15 }}>Mô tả trợ năng ảnh bìa (Alt Text)</h2>
-              <div className="card-elevated" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                {draft.card_alt_text}
-              </div>
-            </section>
-          )}
-
           <section className="card stack">
             <div className="row-between">
-              <h2 style={{ margin: 0, fontSize: 16 }}>Xem &amp; Sao chép bài X</h2>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Đăng 100% thủ công
-              </span>
+              <h2 style={{ margin: 0, fontSize: 16 }}>X Publishing Studio (X Premium)</h2>
+              <span className="badge badge-cyan">Không gắn link ở bài chính để tối đa reach</span>
             </div>
 
-            <div className="tab-bar" role="tablist" aria-label="Ngôn ngữ bài X">
+            <div className="tab-bar" role="tablist" aria-label="Chế độ bài đăng X">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={postTab === 'long'}
+                className={`tab-btn ${postTab === 'long' ? 'active' : ''}`}
+                onClick={() => setPostTab('long')}
+              >
+                ★ X Premium Long-Post
+              </button>
               <button
                 type="button"
                 role="tab"
@@ -612,7 +571,7 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
                 className={`tab-btn ${postTab === 'en' ? 'active' : ''}`}
                 onClick={() => setPostTab('en')}
               >
-                Tiếng Anh (Mặc định)
+                Flash (&lt;280)
               </button>
               <button
                 type="button"
@@ -621,16 +580,7 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
                 className={`tab-btn ${postTab === 'vi' ? 'active' : ''}`}
                 onClick={() => setPostTab('vi')}
               >
-                Tiếng Việt
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={postTab === 'bilingual'}
-                className={`tab-btn ${postTab === 'bilingual' ? 'active' : ''}`}
-                onClick={() => setPostTab('bilingual')}
-              >
-                Song ngữ
+                Góc nhìn 2
               </button>
               <button
                 type="button"
@@ -639,9 +589,41 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
                 className={`tab-btn ${postTab === 'thread' ? 'active' : ''}`}
                 onClick={() => setPostTab('thread')}
               >
-                Thread
+                Thread ({editForm.thread_en.length})
               </button>
             </div>
+
+            {postTab === 'long' && (
+              <div className="stack">
+                <div
+                  className="card-elevated wrap-anywhere"
+                  style={{
+                    padding: '16px 18px',
+                    background: '#050810',
+                    borderRadius: 14,
+                    border: '1px solid rgba(148, 163, 184, 0.24)',
+                  }}
+                >
+                  <ArticleMarkdown
+                    articleEn={xLongPostPayload}
+                    fallbackSummary={draft.summary_vi}
+                    fallbackClaims={draft.claims}
+                  />
+                </div>
+                <div className="row-between">
+                  <span className="mono badge badge-cyan">
+                    {editUnits.isChars ? `${editUnits.count} ký tự` : `${editUnits.count} từ`} · X Premium
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => void handleCopy(xLongPostPayload, 'bài X Premium Long-Post')}
+                  >
+                    <Copy size={15} /> 1. Copy Bài X Premium
+                  </button>
+                </div>
+              </div>
+            )}
 
             {postTab === 'en' && (
               <div className="stack">
@@ -817,6 +799,62 @@ export function DraftDetailPage({ client, userId, onDataLoaded }: DraftDetailPag
                     );
                   })
                 )}
+              </div>
+            )}
+
+            <div style={{ paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
+              <XPhotoStudio
+                client={client}
+                draftId={draft.id}
+                headline={primaryTitle}
+                topic={draft.topic}
+                region={draft.region}
+                storagePath={draft.card_storage_path}
+                sourceImageUrl={draft.source_image_url}
+                suggestedImages={draft.suggested_images}
+                imageSearchQueries={draft.image_search_queries}
+                onSelectExternalPhoto={async (selectedUrl) => {
+                  await applyDraftPatch(
+                    { source_image_url: selectedUrl, card_storage_path: '' },
+                    'draft_photo_selected',
+                    { source_image_url: selectedUrl },
+                    'Đã chọn ảnh thật làm thumbnail bài X.',
+                  );
+                }}
+                onUploadedCustomPhoto={async (newPath) => {
+                  await applyDraftPatch(
+                    { card_storage_path: newPath },
+                    'draft_custom_photo_uploaded',
+                    { card_storage_path: newPath },
+                    'Đã lưu ảnh đã dán/tải lên cho bài X.',
+                  );
+                }}
+              />
+            </div>
+
+            {replySourcePayload && (
+              <div
+                className="card-elevated stack"
+                style={{
+                  gap: 8,
+                  borderLeft: '3px solid var(--accent-emerald)',
+                }}
+              >
+                <div className="row-between">
+                  <strong style={{ fontSize: 12.5, color: '#6ee7b7' }}>
+                    Reply #1 dưới bài X (Dán link nguồn vào bình luận đầu để không bị bóp reach)
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void handleCopy(replySourcePayload, 'Reply #1 Link Nguồn')}
+                  >
+                    <Copy size={14} /> 3. Copy Reply Nguồn
+                  </button>
+                </div>
+                <div className="mono wrap-anywhere" style={{ fontSize: 12.5, color: '#cbd5e1' }}>
+                  {replySourcePayload}
+                </div>
               </div>
             )}
           </section>

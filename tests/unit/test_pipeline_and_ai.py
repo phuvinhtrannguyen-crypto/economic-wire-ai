@@ -1306,3 +1306,62 @@ class TestScoringAndQualityGates:
         assert "## マクロ経済の背景" in jp_out.article_en
         assert "## 金融政策と制度的動向" in jp_out.article_en
         assert "## 市場およびクロスアセットへの影響" in jp_out.article_en
+
+    def test_x_filter_and_link_free_x_post_with_reply_source(self) -> None:
+        from economic_wire.content.photos import build_google_image_search_url
+        from economic_wire.content.post import build_post_package
+        from economic_wire.pipeline.x_filter import is_cluster_x_worthy
+
+        junk_raw = _make_raw(
+            source_id="vnexpress_kinhdoanh",
+            trust_tier=TrustTier.REPUTABLE_MEDIA,
+            url="https://vnexpress.net/bat-giu-18-tan-thit-bo-gia-123.html",
+            title="Hơn 18 tấn thịt bò giả làm từ thịt heo nái bị thu giữ",
+            summary_raw="Cơ quan chức năng kiểm tra cơ sở thực phẩm bẩn.",
+            topics=[Topic.OTHER],
+        )
+        junk_cluster = cluster_events([normalize_article(junk_raw)]).clusters[0]
+        allowed_junk, reason_junk = is_cluster_x_worthy(
+            junk_cluster, now=datetime(2026, 10, 29, 19, 0, tzinfo=UTC)
+        )
+        assert allowed_junk is False
+        assert reason_junk == "non_market_noise"
+
+        fed_raw = _make_raw()
+        fed_cluster = cluster_events([normalize_article(fed_raw)]).clusters[0]
+        allowed_fed, _ = is_cluster_x_worthy(
+            fed_cluster, now=datetime(2026, 10, 29, 19, 0, tzinfo=UTC)
+        )
+        assert allowed_fed is True
+
+        bundle = build_evidence_bundle(fed_cluster)
+        ai_out = AIEditorOutput(
+            headline_en="Fed Holds Rates Steady at 4.25%-4.50%",
+            headline_vi="Policymakers maintain data-dependent pause",
+            summary_vi="Target range unchanged at 4.25%-4.50%.",
+            article_en="Fed holds target range at 4.25%-4.50%.\n\n• Unanimous vote.",
+            post_en="Fed holds benchmark rate at 4.25%-4.50%.",
+            post_vi="FOMC pauses rate cuts to assess disinflation.",
+            image_search_queries=["Jerome Powell FOMC press conference"],
+            topic=Topic.MONETARY_POLICY,
+            verification_status=VerificationStatus.VERIFIED,
+            importance_components=ImportanceComponents(
+                economic_impact=27, timeliness=18, audience_relevance=9, novelty=8
+            ),
+        )
+        cfg = load_config(config_dir=CONFIG_DIR).scoring
+        gate = evaluate_quality_gates(
+            fed_cluster, bundle, ai_out, cfg, now=datetime(2026, 10, 29, 19, 0, tzinfo=UTC)
+        )
+        pkg = build_post_package(
+            fed_cluster,
+            ai_out,
+            gate,
+            embed_url_in_main_post=False,
+            source_name="CNBC",
+            article_language="en",
+        )
+        assert "https://" not in pkg.post_en
+        assert "https://" not in pkg.post_vi
+        assert "https://www.cnbc.com/2026/10/29/fed-test.html" in pkg.reply_source_text
+        assert "tbm=isch" in build_google_image_search_url("Jerome Powell FOMC")

@@ -51,6 +51,7 @@ class PostPackage(BaseModel):
     thread_en: list[str] = Field(default_factory=list)
     thread_vi: list[str] = Field(default_factory=list)
     bilingual_post: str = Field(min_length=1)
+    reply_source_text: str = ""
     internal_note_vi: str = ""
     is_breaking: bool = False
     primary_source_url: str | None = None
@@ -245,12 +246,29 @@ def _build_bilingual_post(
     return truncate_to_x_limit(assembled, limit=MAX_X_WEIGHTED_LENGTH)
 
 
+def format_reply_source_line(
+    source_name: str,
+    source_url: str | None,
+    article_language: str = "en",
+) -> str:
+    """Format Reply #1 citation line keeping external links out of the main X post."""
+    label = source_name.strip() or "Official Wire"
+    lang = (article_language or "en").strip().lower()
+    prefix = "Nguồn" if lang == "vi" else ("出典" if lang == "ja" else "Source")
+    if source_url:
+        return f"{prefix}: {label} — {source_url}"
+    return f"{prefix}: {label}"
+
+
 def build_post_package(
     cluster: EventCluster,
     ai_output: AIEditorOutput,
     gate_result: QualityGateResultLike,
     *,
     brand_name: str = "Economic Wire AI",
+    embed_url_in_main_post: bool = True,
+    source_name: str = "",
+    article_language: str = "en",
 ) -> PostPackage:
     """Assemble verified EN/VI/thread/bilingual X posts while isolating internal notes.
 
@@ -275,13 +293,20 @@ def build_post_package(
         allowed_urls.add(primary_url)
 
     metric_hint = normalize_nfc(ai_output.card_metric).strip()
+    url_for_body = primary_url if embed_url_in_main_post else None
+    resolved_src_name = source_name.strip() or (
+        (cluster.articles[0].source_name or cluster.articles[0].source_id)
+        if cluster.articles
+        else ""
+    )
+    reply_line = format_reply_source_line(resolved_src_name, primary_url, article_language)
 
     post_en, thread_en = _build_language_post_and_thread(
         raw_post=ai_output.post_en,
         raw_thread=ai_output.thread_en,
         headline=ai_output.headline_en,
         key_metric=metric_hint,
-        source_url=primary_url,
+        source_url=url_for_body,
         internal_note_vi=internal_note_vi,
         allowed_urls=allowed_urls,
         is_breaking=is_breaking,
@@ -292,7 +317,7 @@ def build_post_package(
         raw_thread=ai_output.thread_vi,
         headline=ai_output.headline_vi,
         key_metric=metric_hint,
-        source_url=primary_url,
+        source_url=url_for_body,
         internal_note_vi=internal_note_vi,
         allowed_urls=allowed_urls,
         is_breaking=is_breaking,
@@ -303,7 +328,7 @@ def build_post_package(
         post_vi=post_vi,
         headline_en=ai_output.headline_en,
         headline_vi=ai_output.headline_vi,
-        source_url=primary_url,
+        source_url=url_for_body,
         is_breaking=is_breaking,
     )
 
@@ -313,6 +338,7 @@ def build_post_package(
         thread_en=thread_en,
         thread_vi=thread_vi,
         bilingual_post=bilingual_post,
+        reply_source_text=reply_line,
         internal_note_vi=internal_note_vi,
         is_breaking=is_breaking,
         primary_source_url=primary_url,

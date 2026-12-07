@@ -191,7 +191,7 @@ sources:
     region: "EU"
     topics: ["inflation", "gdp", "jobs"]
     trust_tier: "official_primary"
-    enabled: true
+    enabled: false
     audit_status: "passed"
     max_items_per_run: 8
     rate_limit:

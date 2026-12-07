@@ -961,6 +961,15 @@ def normalize_article(raw: RawArticle, *, max_input_chars: int = 6000) -> Normal
         raw.published_at is not None
         and raw.metadata.get("has_reliable_timestamp", True) is not False
     )
+    raw_img = raw.metadata.get("image_url")
+    image_url: str | None = None
+    if isinstance(raw_img, str) and raw_img.strip():
+        try:
+            from economic_wire.models import validate_http_url
+
+            image_url = validate_http_url(raw_img.strip())
+        except ValueError:
+            image_url = None
 
     return NormalizedArticle(
         source_id=raw.source_id,
@@ -987,6 +996,7 @@ def normalize_article(raw: RawArticle, *, max_input_chars: int = 6000) -> Normal
         is_discovery_only=is_discovery_only,
         has_reliable_timestamp=has_reliable_timestamp,
         prompt_injection_flagged=prompt_injection_flagged,
+        image_url=image_url,
         published_at=raw.published_at,
         updated_at=raw.updated_at,
         fetched_at=raw.fetched_at,

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import re
+from urllib.parse import urljoin
 
 import httpx
 import trafilatura
@@ -10,12 +12,36 @@ import trafilatura
 from economic_wire.config import HttpConfig
 from economic_wire.crawler.permitted_web import check_robots_allowed
 from economic_wire.crawler.ssrf import build_request_headers, safe_fetch_bytes
-from economic_wire.models import ContentAccess, EventCluster, NormalizedArticle, TrustTier
+from economic_wire.models import (
+    ContentAccess,
+    EventCluster,
+    NormalizedArticle,
+    TrustTier,
+    validate_http_url,
+)
 from economic_wire.pipeline.normalize import sanitize_untrusted_text
 
 logger = logging.getLogger(__name__)
 
 _HTML_ACCEPT = "text/html, application/xhtml+xml;q=0.9, */*;q=0.5"
+_OG_IMAGE_RE = re.compile(
+    r'<meta\b[^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\'][^>]+content=["\']([^"\']+)["\']'
+    r'|<meta\b[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\']',
+    re.IGNORECASE,
+)
+
+
+def _extract_og_image(html: str, base_url: str) -> str | None:
+    match = _OG_IMAGE_RE.search(html[:35000])
+    if not match:
+        return None
+    raw = (match.group(1) or match.group(2) or "").strip()
+    if not raw or raw.lower().endswith((".svg", ".gif")):
+        return None
+    try:
+        return validate_http_url(urljoin(base_url, raw))
+    except ValueError:
+        return None
 
 
 def _eligible_for_enrichment(article: NormalizedArticle) -> bool:
@@ -74,6 +100,7 @@ async def enrich_cluster_articles(
                 if resp.status_code != 200 or not resp.text.strip():
                     continue
 
+                og_img = art.image_url or _extract_og_image(resp.text, resp.final_url)
                 extracted = trafilatura.extract(
                     resp.text,
                     url=resp.final_url,
@@ -82,6 +109,10 @@ async def enrich_cluster_articles(
                     favor_precision=True,
                 )
                 if not extracted or len(extracted.strip()) < 160:
+                    if og_img and not art.image_url:
+                        updated_art = art.model_copy(update={"image_url": og_img})
+                        updated_map[str(art.id)] = updated_art
+                        enriched_articles.append(updated_art)
                     continue
 
                 cap = (
@@ -90,12 +121,17 @@ async def enrich_cluster_articles(
                     else min(max_chars, 2400)
                 )
                 clean_body, inj_flagged = sanitize_untrusted_text(extracted, max_chars=cap)
-                if len(clean_body) <= len(art.content_excerpt):
+                if len(clean_body) <= len(art.content_excerpt) and og_img == art.image_url:
                     continue
 
                 updated_art = art.model_copy(
                     update={
-                        "content_excerpt": clean_body,
+                        "content_excerpt": (
+                            clean_body
+                            if len(clean_body) > len(art.content_excerpt)
+                            else art.content_excerpt
+                        ),
+                        "image_url": og_img,
                         "prompt_injection_flagged": art.prompt_injection_flagged or inj_flagged,
                     }
                 )

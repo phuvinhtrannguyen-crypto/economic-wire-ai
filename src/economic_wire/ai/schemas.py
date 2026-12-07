@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -136,6 +136,21 @@ class AIEditorResponseSchema(BaseModel):
     thread_vi: list[str] = Field(default_factory=list)
     card_headline: str = Field(default="")
     card_metric: str = Field(default="")
+    x_worthiness: Literal["high", "medium", "skip"] = Field(
+        default="high",
+        description=(
+            "'high' for market-moving macro/finance/tech news, 'medium' for useful sector updates, "
+            "'skip' if mundane administrative/lifestyle/non-market fluff unworthy of Financial X."
+        ),
+    )
+    image_search_queries: list[str] = Field(
+        default_factory=list,
+        description=(
+            "3 specific Google Images photography search queries in English (e.g. "
+            "'Jerome Powell Federal Reserve press conference', "
+            "'Tokyo Stock Exchange trading board') for real-world news photos."
+        ),
+    )
     what_changed: str | None = Field(default=None)
 
     def to_ai_editor_output(self) -> AIEditorOutput:
@@ -180,6 +195,10 @@ class AIEditorResponseSchema(BaseModel):
             headline_vi=self.headline_vi.strip(),
             summary_vi=self.summary_vi.strip(),
             article_en=assembled_article,
+            x_worthiness=self.x_worthiness,
+            image_search_queries=[
+                q.strip() for q in self.image_search_queries if q and q.strip()
+            ][:4],
             topic=self.topic,
             event_at=parsed_event_at,
             verification_status=self.verification_status,

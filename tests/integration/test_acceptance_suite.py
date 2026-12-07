@@ -1534,7 +1534,7 @@ class TestAcceptanceSuite23:
         assert "update_draft_with_lock" in detail_tsx
         assert "published_manual" in detail_tsx
         assert "copyTextToClipboard" in detail_tsx
-        assert "NewsCardImage" in detail_tsx
+        assert "XPhotoStudio" in detail_tsx or "NewsCardImage" in detail_tsx
 
         views_test = (
             REPO_ROOT / "dashboard" / "src" / "__tests__" / "dashboardViews.test.tsx"
