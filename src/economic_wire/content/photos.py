@@ -21,29 +21,62 @@ _BAD_FILENAME_RE = re.compile(
 )
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
-# Reliable English photographic fallback queries by Topic & Region
+# Reliable concise 2-3 word Wikimedia Commons photo queries by Region & Topic
 _REGION_PHOTO_FALLBACKS: dict[str, str] = {
-    "US": "Federal Reserve building Washington DC",
-    "JP": "Bank of Japan building Tokyo",
-    "VN": "Ho Chi Minh City skyline financial district",
-    "EU": "European Central Bank Frankfurt",
-    "UK": "Bank of England London City",
-    "GLOBAL": "New York Stock Exchange trading floor",
+    "US": "Federal Reserve Washington",
+    "JP": "Bank of Japan",
+    "VN": "Ho Chi Minh City",
+    "EU": "European Central Bank",
+    "UK": "Bank of England",
+    "GLOBAL": "New York Stock Exchange",
 }
 
 _TOPIC_PHOTO_FALLBACKS: dict[Topic, str] = {
-    Topic.MONETARY_POLICY: "Federal Reserve press conference podium",
-    Topic.INFLATION: "Supermarket grocery prices inflation",
-    Topic.JOBS: "Financial district office commuters",
-    Topic.GDP: "Container ship port cargo cranes",
-    Topic.FX: "US Dollar Euro Yen banknotes currency",
-    Topic.GOLD: "Gold bars bullion reserve vault",
-    Topic.EQUITIES: "Stock exchange trading floor screens",
-    Topic.CRYPTO: "Bitcoin digital asset hardware",
-    Topic.TRADE: "Container ship port international trade",
-    Topic.CORPORATE: "Semiconductor wafer cleanroom technology",
-    Topic.OTHER: "Financial district skyscrapers",
+    Topic.MONETARY_POLICY: "Federal Reserve",
+    Topic.INFLATION: "Supermarket groceries",
+    Topic.JOBS: "Financial district",
+    Topic.GDP: "Container ship port",
+    Topic.FX: "US Dollar banknotes",
+    Topic.GOLD: "Gold bars",
+    Topic.EQUITIES: "New York Stock Exchange",
+    Topic.CRYPTO: "Bitcoin",
+    Topic.TRADE: "Container ship",
+    Topic.CORPORATE: "Semiconductor wafer",
+    Topic.OTHER: "Financial district",
 }
+
+_WIKI_FILLER_WORDS = frozenset(
+    {
+        "press",
+        "conference",
+        "podium",
+        "photo",
+        "photography",
+        "editorial",
+        "news",
+        "report",
+        "screens",
+        "board",
+        "display",
+        "modern",
+        "high",
+        "resolution",
+        "official",
+        "headquarters",
+        "building",
+        "interior",
+        "exterior",
+        "view",
+    }
+)
+
+
+def _compact_for_wikimedia(query: str) -> str:
+    """Distill a 5-7 word Google Images query into 2-3 core nouns for MediaWiki search."""
+    words = [w for w in re.findall(r"[A-Za-z0-9'-]+", query) if w.lower() not in _WIKI_FILLER_WORDS]
+    if not words:
+        words = re.findall(r"[A-Za-z0-9'-]+", query)
+    return " ".join(words[:3]).strip()
 
 
 def build_google_image_search_url(query: str) -> str:
@@ -121,14 +154,17 @@ async def fetch_wikimedia_photos(
     seen_urls: set[str] = set()
 
     try:
-        for query in queries[:2]:
+        for query in queries[:4]:
             if len(results) >= max_results:
                 break
+            compact_q = _compact_for_wikimedia(query)
+            if len(compact_q) < 3:
+                continue
             params = {
                 "action": "query",
                 "generator": "search",
                 "gsrnamespace": "6",
-                "gsrsearch": f"{query} filetype:bitmap",
+                "gsrsearch": f"{compact_q} filetype:bitmap",
                 "gsrlimit": "8",
                 "prop": "imageinfo",
                 "iiprop": "url|size|mime|extmetadata",
