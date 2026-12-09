@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { KeyRound, RefreshCw, ShieldCheck, ShieldOff, UserCheck, UserPlus } from 'lucide-react';
+import {
+  AlertTriangle,
+  Eye,
+  EyeOff,
+  KeyRound,
+  RefreshCw,
+  ShieldCheck,
+  ShieldOff,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
 import { useToast } from './ToastProvider';
 import type { ManagedAccountRow } from '../types/database';
 import { formatVnDateTime } from '../utils/formatters';
+import { inspectPasswordInput, validateNewPasswordSafety } from '../utils/passwordCheck';
 
 interface AccountSecurityPanelProps {
   client: SupabaseClient;
@@ -28,12 +39,14 @@ export function AccountSecurityPanel({
   // 1. Change password state
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showChangePassword, setShowChangePassword] = useState(false);
   const [updatingPassword, setUpdatingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   // 2. Create account state (super_admin)
   const [createEmail, setCreateEmail] = useState('');
   const [createPassword, setCreatePassword] = useState('');
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
   const [createRole, setCreateRole] = useState<'none' | 'admin' | 'super_admin'>('admin');
   const [creatingAccount, setCreatingAccount] = useState(false);
 
@@ -42,11 +55,19 @@ export function AccountSecurityPanel({
   const [grantRole, setGrantRole] = useState<'admin' | 'super_admin'>('admin');
   const [grantingRole, setGrantingRole] = useState(false);
 
-  // 4. Managed accounts list (super_admin)
+  // 4. Managed accounts list & per-user password reset (super_admin)
   const [accounts, setAccounts] = useState<ManagedAccountRow[]>([]);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [mutatingUid, setMutatingUid] = useState<string | null>(null);
+  const [resetTargetUid, setResetTargetUid] = useState<string | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(true);
+
+  const changePwInspect = inspectPasswordInput(newPassword);
+  const confirmPwInspect = inspectPasswordInput(confirmPassword);
+  const createPwInspect = inspectPasswordInput(createPassword);
+  const resetPwInspect = inspectPasswordInput(resetPasswordValue);
 
   const loadAccounts = useCallback(async () => {
     if (!isSuperAdmin) return;
@@ -71,12 +92,31 @@ export function AccountSecurityPanel({
     void loadAccounts();
   }, [loadAccounts]);
 
+  const invokeServerPasswordReset = async (
+    password: string,
+    targetUserId?: string,
+  ): Promise<string | null> => {
+    const body: Record<string, string> = {
+      action: 'reset_password',
+      password,
+    };
+    if (targetUserId) {
+      body.target_user_id = targetUserId;
+    }
+    const { data, error } = await client.functions.invoke('admin-create-user', { body });
+    if (error) return error.message;
+    const resBody = data as { error?: string } | null;
+    if (resBody?.error) return resBody.error;
+    return null;
+  };
+
   const handleChangePassword = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setPasswordError(null);
 
-    if (newPassword.length < 8) {
-      setPasswordError('Mật khẩu mới phải có ít nhất 8 ký tự (khuyến nghị >= 12 ký tự).');
+    const safetyErr = validateNewPasswordSafety(newPassword);
+    if (safetyErr) {
+      setPasswordError(safetyErr);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -85,18 +125,50 @@ export function AccountSecurityPanel({
     }
 
     setUpdatingPassword(true);
-    const { error } = await client.auth.updateUser({ password: newPassword });
-    setUpdatingPassword(false);
+    try {
+      const { error: updateErr } = await client.auth.updateUser({ password: newPassword });
+      if (updateErr) {
+        const fallbackErr = await invokeServerPasswordReset(newPassword);
+        if (fallbackErr) {
+          setPasswordError(`Không đổi được mật khẩu: ${updateErr.message}`);
+          return;
+        }
+      }
 
-    if (error) {
-      setPasswordError(`Không đổi được mật khẩu: ${error.message}`);
-      return;
+      const loginEmail = (adminEmail ?? '').trim().toLowerCase();
+      if (loginEmail) {
+        const { error: verifyErr } = await client.auth.signInWithPassword({
+          email: loginEmail,
+          password: newPassword,
+        });
+        if (verifyErr) {
+          const fallbackErr = await invokeServerPasswordReset(newPassword);
+          if (fallbackErr) {
+            setPasswordError(
+              `Đổi mật khẩu chưa xác thực được phiên đăng nhập mới: ${verifyErr.message}`,
+            );
+            return;
+          }
+          const { error: retryErr } = await client.auth.signInWithPassword({
+            email: loginEmail,
+            password: newPassword,
+          });
+          if (retryErr) {
+            setPasswordError(
+              `Xác thực đăng nhập lại với mật khẩu mới thất bại: ${retryErr.message}`,
+            );
+            return;
+          }
+        }
+      }
+
+      setNewPassword('');
+      setConfirmPassword('');
+      onPasswordUpdated?.();
+      showToast('Đã cập nhật mật khẩu mới và xác thực đăng nhập thành công.', 'success');
+    } finally {
+      setUpdatingPassword(false);
     }
-
-    setNewPassword('');
-    setConfirmPassword('');
-    onPasswordUpdated?.();
-    showToast('Đã cập nhật mật khẩu mới thành công.', 'success');
   };
 
   const handleCreateAccount = async (e: FormEvent<HTMLFormElement>) => {
@@ -106,8 +178,9 @@ export function AccountSecurityPanel({
       showToast('Email tài khoản mới không hợp lệ.', 'error');
       return;
     }
-    if (createPassword.length < 8) {
-      showToast('Mật khẩu tài khoản mới tối thiểu 8 ký tự.', 'error');
+    const safetyErr = validateNewPasswordSafety(createPassword);
+    if (safetyErr) {
+      showToast(safetyErr, 'error');
       return;
     }
 
@@ -136,6 +209,43 @@ export function AccountSecurityPanel({
       showToast(`Không tạo được tài khoản: ${msg}`, 'error');
     } finally {
       setCreatingAccount(false);
+    }
+  };
+
+  const handleAdminResetUserPassword = async (target: ManagedAccountRow) => {
+    const safetyErr = validateNewPasswordSafety(resetPasswordValue);
+    if (safetyErr) {
+      showToast(safetyErr, 'error');
+      return;
+    }
+
+    setMutatingUid(target.user_id);
+    try {
+      const resetErr = await invokeServerPasswordReset(resetPasswordValue, target.user_id);
+      if (resetErr) {
+        throw new Error(resetErr);
+      }
+
+      if (target.user_id === userId && adminEmail) {
+        await client.auth.signInWithPassword({
+          email: adminEmail.trim().toLowerCase(),
+          password: resetPasswordValue,
+        });
+      }
+
+      setResetPasswordValue('');
+      setResetTargetUid(null);
+      showToast(
+        `Đã đặt lại mật khẩu cho ${target.email ?? target.user_id} thành công.`,
+        'success',
+      );
+    } catch (err) {
+      showToast(
+        `Không đặt lại được mật khẩu: ${err instanceof Error ? err.message : 'Lỗi server'}`,
+        'error',
+      );
+    } finally {
+      setMutatingUid(null);
     }
   };
 
@@ -200,11 +310,17 @@ export function AccountSecurityPanel({
     }
   };
 
+  const hasChangePwTypingHazard =
+    changePwInspect.hasVietnameseDiacritics ||
+    confirmPwInspect.hasVietnameseDiacritics ||
+    changePwInspect.hasOuterWhitespace ||
+    confirmPwInspect.hasOuterWhitespace;
+
   return (
     <section className="stack" aria-label="Tài khoản và phân quyền">
       {/* 1. Ô đổi mật khẩu */}
       <form className="card stack" onSubmit={(e) => void handleChangePassword(e)}>
-        <div className="row-between">
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
           <div className="row">
             <KeyRound size={18} color="var(--accent-cyan)" />
             <div>
@@ -214,7 +330,19 @@ export function AccountSecurityPanel({
               </div>
             </div>
           </div>
-          {isRecoveryMode && <span className="pill pill-accent">Khôi phục mật khẩu</span>}
+          <div className="row" style={{ gap: 8 }}>
+            {isRecoveryMode && <span className="pill pill-accent">Khôi phục mật khẩu</span>}
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ minHeight: 36, padding: '6px 12px', fontSize: 13 }}
+              onClick={() => setShowChangePassword((prev) => !prev)}
+              aria-label={showChangePassword ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
+            >
+              {showChangePassword ? <EyeOff size={15} /> : <Eye size={15} />}
+              {showChangePassword ? 'Ẩn ký tự' : 'Hiện ký tự'}
+            </button>
+          </div>
         </div>
 
         {passwordError && (
@@ -223,39 +351,63 @@ export function AccountSecurityPanel({
           </div>
         )}
 
+        {hasChangePwTypingHazard && (
+          <div className="banner banner-warning" role="status">
+            <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>
+                {changePwInspect.hasVietnameseDiacritics ||
+                confirmPwInspect.hasVietnameseDiacritics
+                  ? 'Phát hiện chữ Tiếng Việt có dấu trong ô mật khẩu (do đang bật Unikey/Telex). Hãy tắt bộ gõ Tiếng Việt và bấm "Hiện ký tự" để kiểm tra trước khi lưu!'
+                  : 'Mật khẩu đang chứa dấu cách thừa ở đầu hoặc cuối.'}
+              </span>
+            </div>
+          </div>
+        )}
+
         <div className="grid-2">
-          <label className="field">
-            <span className="field-label">Mật khẩu mới</span>
+          <div className="field">
+            <label className="field-label" htmlFor="acc-new-password">
+              Mật khẩu mới
+            </label>
             <input
-              type="password"
+              id="acc-new-password"
+              type={showChangePassword ? 'text' : 'password'}
               className="input"
               autoComplete="new-password"
+              spellCheck={false}
+              autoCapitalize="none"
               minLength={8}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Ít nhất 8 ký tự (khuyến nghị >= 12)"
+              placeholder="Ít nhất 8 ký tự (tắt Unikey khi nhập)"
               required
             />
-          </label>
+          </div>
 
-          <label className="field">
-            <span className="field-label">Xác nhận mật khẩu mới</span>
+          <div className="field">
+            <label className="field-label" htmlFor="acc-confirm-password">
+              Xác nhận mật khẩu mới
+            </label>
             <input
-              type="password"
+              id="acc-confirm-password"
+              type={showChangePassword ? 'text' : 'password'}
               className="input"
               autoComplete="new-password"
+              spellCheck={false}
+              autoCapitalize="none"
               minLength={8}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Nhập lại mật khẩu mới"
               required
             />
-          </label>
+          </div>
         </div>
 
         <button type="submit" className="btn btn-primary" disabled={updatingPassword}>
           <KeyRound size={16} />
-          {updatingPassword ? 'Đang cập nhật...' : 'Đổi mật khẩu'}
+          {updatingPassword ? 'Đang cập nhật & xác thực...' : 'Đổi mật khẩu'}
         </button>
       </form>
 
@@ -272,9 +424,12 @@ export function AccountSecurityPanel({
                 Tạo user Supabase Auth (đã tắt tự đăng ký công khai) qua Edge Function bảo mật.
               </p>
 
-              <label className="field">
-                <span className="field-label">Email tài khoản mới</span>
+              <div className="field">
+                <label className="field-label" htmlFor="acc-create-email">
+                  Email tài khoản mới
+                </label>
                 <input
+                  id="acc-create-email"
                   type="email"
                   className="input"
                   value={createEmail}
@@ -282,24 +437,62 @@ export function AccountSecurityPanel({
                   placeholder="member@domain.com"
                   required
                 />
-              </label>
+              </div>
 
-              <label className="field">
-                <span className="field-label">Mật khẩu khởi tạo</span>
+              <div className="field">
+                <div className="row-between">
+                  <label className="field-label" htmlFor="acc-create-password">
+                    Mật khẩu khởi tạo
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--accent-cyan)',
+                      cursor: 'pointer',
+                      fontSize: 12,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: 0,
+                    }}
+                    onClick={() => setShowCreatePassword((prev) => !prev)}
+                  >
+                    {showCreatePassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                    {showCreatePassword ? 'Ẩn' : 'Hiện'}
+                  </button>
+                </div>
                 <input
-                  type="password"
+                  id="acc-create-password"
+                  type={showCreatePassword ? 'text' : 'password'}
                   className="input"
+                  spellCheck={false}
+                  autoCapitalize="none"
                   minLength={8}
                   value={createPassword}
                   onChange={(e) => setCreatePassword(e.target.value)}
-                  placeholder="Ít nhất 8 ký tự"
+                  placeholder="Ít nhất 8 ký tự (tắt Unikey)"
                   required
                 />
-              </label>
+              </div>
 
-              <label className="field">
-                <span className="field-label">Quyền ban đầu</span>
+              {(createPwInspect.hasVietnameseDiacritics ||
+                createPwInspect.hasOuterWhitespace) && (
+                <div className="banner banner-warning">
+                  {createPwInspect.hasVietnameseDiacritics
+                    ? 'Mật khẩu khởi tạo đang có dấu Tiếng Việt (Unikey). Hãy tắt Unikey trước khi tạo!'
+                    : 'Mật khẩu khởi tạo có khoảng trắng thừa ở đầu/cuối.'}
+                </div>
+              )}
+
+              <div className="field">
+                <label className="field-label" htmlFor="acc-create-role">
+                  Quyền ban đầu
+                </label>
                 <select
+                  id="acc-create-role"
                   className="select"
                   value={createRole}
                   onChange={(e) =>
@@ -310,7 +503,7 @@ export function AccountSecurityPanel({
                   <option value="admin">Admin (duyệt bài, chỉnh cài đặt)</option>
                   <option value="super_admin">Super Admin (toàn quyền phân quyền)</option>
                 </select>
-              </label>
+              </div>
 
               <button type="submit" className="btn btn-primary" disabled={creatingAccount}>
                 <UserPlus size={16} />
@@ -328,9 +521,12 @@ export function AccountSecurityPanel({
                 <code>admin_users</code> hoặc cần đổi vai trò.
               </p>
 
-              <label className="field">
-                <span className="field-label">Email cần cấp quyền</span>
+              <div className="field">
+                <label className="field-label" htmlFor="acc-grant-email">
+                  Email cần cấp quyền
+                </label>
                 <input
+                  id="acc-grant-email"
                   type="email"
                   className="input"
                   value={grantEmail}
@@ -338,11 +534,14 @@ export function AccountSecurityPanel({
                   placeholder="user@domain.com"
                   required
                 />
-              </label>
+              </div>
 
-              <label className="field">
-                <span className="field-label">Vai trò quản trị</span>
+              <div className="field">
+                <label className="field-label" htmlFor="acc-grant-role">
+                  Vai trò quản trị
+                </label>
                 <select
+                  id="acc-grant-role"
                   className="select"
                   value={grantRole}
                   onChange={(e) => setGrantRole(e.target.value as 'admin' | 'super_admin')}
@@ -350,7 +549,7 @@ export function AccountSecurityPanel({
                   <option value="admin">Admin</option>
                   <option value="super_admin">Super Admin</option>
                 </select>
-              </label>
+              </div>
 
               <button type="submit" className="btn btn-secondary" disabled={grantingRole}>
                 <ShieldCheck size={16} />
@@ -384,6 +583,7 @@ export function AccountSecurityPanel({
                 const isSelf = acc.user_id === userId;
                 const isBusy = mutatingUid === acc.user_id;
                 const activeAdmin = Boolean(acc.admin_role && acc.is_active);
+                const isResettingThis = resetTargetUid === acc.user_id;
                 return (
                   <div key={acc.user_id} className="card-elevated stack" style={{ gap: 8 }}>
                     <div className="row-between" style={{ flexWrap: 'wrap' }}>
@@ -405,54 +605,127 @@ export function AccountSecurityPanel({
                       </div>
                     </div>
 
-                    {!isSelf && (
-                      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                        {acc.admin_role === null ? (
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            disabled={isBusy}
-                            onClick={() => void handleToggleAccount(acc, 'admin', true)}
-                          >
-                            <ShieldCheck size={14} />
-                            Cấp quyền Admin
-                          </button>
-                        ) : (
-                          <>
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={isBusy}
+                        onClick={() => {
+                          if (isResettingThis) {
+                            setResetTargetUid(null);
+                            setResetPasswordValue('');
+                          } else {
+                            setResetTargetUid(acc.user_id);
+                            setResetPasswordValue('');
+                            setShowResetPassword(true);
+                          }
+                        }}
+                      >
+                        <KeyRound size={14} />
+                        Đặt lại mật khẩu
+                      </button>
+
+                      {!isSelf && (
+                        <>
+                          {acc.admin_role === null ? (
                             <button
                               type="button"
                               className="btn btn-secondary"
                               disabled={isBusy}
-                              onClick={() =>
-                                void handleToggleAccount(
-                                  acc,
-                                  acc.admin_role === 'super_admin' ? 'admin' : 'super_admin',
-                                  true,
-                                )
-                              }
+                              onClick={() => void handleToggleAccount(acc, 'admin', true)}
                             >
-                              Đổi thành{' '}
-                              {acc.admin_role === 'super_admin' ? 'Admin' : 'Super Admin'}
+                              <ShieldCheck size={14} />
+                              Cấp quyền Admin
                             </button>
-                            <button
-                              type="button"
-                              className={`btn ${acc.is_active ? 'btn-danger' : 'btn-primary'}`}
-                              disabled={isBusy}
-                              onClick={() =>
-                                void handleToggleAccount(acc, acc.admin_role!, !acc.is_active)
-                              }
-                            >
-                              {acc.is_active ? (
-                                <>
-                                  <ShieldOff size={14} /> Khóa quyền
-                                </>
-                              ) : (
-                                <>
-                                  <ShieldCheck size={14} /> Mở lại quyền
-                                </>
-                              )}
-                            </button>
-                          </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleToggleAccount(
+                                    acc,
+                                    acc.admin_role === 'super_admin' ? 'admin' : 'super_admin',
+                                    true,
+                                  )
+                                }
+                              >
+                                Đổi thành{' '}
+                                {acc.admin_role === 'super_admin' ? 'Admin' : 'Super Admin'}
+                              </button>
+                              <button
+                                type="button"
+                                className={`btn ${acc.is_active ? 'btn-danger' : 'btn-primary'}`}
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleToggleAccount(acc, acc.admin_role!, !acc.is_active)
+                                }
+                              >
+                                {acc.is_active ? (
+                                  <>
+                                    <ShieldOff size={14} /> Khóa quyền
+                                  </>
+                                ) : (
+                                  <>
+                                    <ShieldCheck size={14} /> Mở lại quyền
+                                  </>
+                                )}
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    {isResettingThis && (
+                      <div
+                        className="stack"
+                        style={{
+                          marginTop: 4,
+                          padding: 10,
+                          borderRadius: 8,
+                          border: '1px solid var(--border-subtle)',
+                          background: 'rgba(15, 23, 42, 0.5)',
+                          gap: 8,
+                        }}
+                      >
+                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                          <input
+                            type={showResetPassword ? 'text' : 'password'}
+                            className="input"
+                            style={{ flex: 1, minWidth: 200 }}
+                            aria-label={`Mật khẩu đặt lại cho ${acc.email ?? acc.user_id}`}
+                            spellCheck={false}
+                            autoCapitalize="none"
+                            value={resetPasswordValue}
+                            onChange={(e) => setResetPasswordValue(e.target.value)}
+                            placeholder="Nhập mật khẩu mới (>= 8 ký tự, tắt Unikey)"
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => setShowResetPassword((prev) => !prev)}
+                          >
+                            {showResetPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                            {showResetPassword ? 'Ẩn' : 'Hiện'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={isBusy}
+                            onClick={() => void handleAdminResetUserPassword(acc)}
+                          >
+                            {isBusy ? 'Đang lưu...' : 'Lưu mật khẩu mới'}
+                          </button>
+                        </div>
+                        {(resetPwInspect.hasVietnameseDiacritics ||
+                          resetPwInspect.hasOuterWhitespace) && (
+                          <div className="banner banner-warning">
+                            {resetPwInspect.hasVietnameseDiacritics
+                              ? 'Đang có chữ Tiếng Việt có dấu (Unikey) — hãy tắt Unikey trước khi lưu!'
+                              : 'Đang có khoảng trắng thừa ở đầu hoặc cuối mật khẩu.'}
+                          </div>
                         )}
                       </div>
                     )}

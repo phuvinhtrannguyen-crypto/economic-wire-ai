@@ -279,7 +279,7 @@ async def run_hourly_job(
             crawl_result.articles,
             max_input_chars=config.settings.max_input_chars,
         )
-        known_keys = repo.get_known_article_keys(lookback_hours=lookback_hours)
+        known_keys = repo.get_known_article_keys(lookback_hours=lookback_hours, now=ref_now)
         dedup_result: DeduplicationResult = deduplicate_articles(
             normalized,
             existing_canonical_urls=known_keys.canonical_urls,
@@ -291,7 +291,7 @@ async def run_hourly_job(
         run_summary.articles_new = len(persisted_articles)
 
         # 4. Event clustering (persist new + updated clusters)
-        existing_clusters = repo.load_recent_clusters(lookback_hours=lookback_hours)
+        existing_clusters = repo.load_recent_clusters(lookback_hours=lookback_hours, now=ref_now)
         cluster_result: ClusterResult = cluster_events(persisted_articles, existing_clusters)
         active_clusters = [*cluster_result.new_clusters, *cluster_result.updated_clusters]
         persisted_clusters = [repo.upsert_cluster(c) for c in active_clusters]

@@ -372,6 +372,7 @@ function createMockSupabase(options: MockClientOptions = {}) {
         data: { subscription: { unsubscribe: vi.fn() } },
       }),
       signInWithPassword: vi.fn().mockResolvedValue({ data: {}, error: null }),
+      resetPasswordForEmail: vi.fn().mockResolvedValue({ data: {}, error: null }),
       updateUser: vi.fn(async (attrs: Record<string, unknown>) => {
         updateUserCalls.push(attrs);
         return { data: { user: { id: 'user-admin-1' } }, error: null };
@@ -664,5 +665,66 @@ describe('Dashboard Views & Guards', () => {
         ),
       ).toBe(true);
     });
+
+    // 4. Reset password for managed account
+    const resetButtons = screen.getAllByRole('button', { name: /^Đặt lại mật khẩu$/i });
+    await user.click(resetButtons[1]!);
+    const resetInput = screen.getByLabelText(/Mật khẩu đặt lại cho editor@economicwire\.local/i);
+    await user.type(resetInput, 'ResetClean#2026');
+    await user.click(screen.getByRole('button', { name: /^Lưu mật khẩu mới$/i }));
+
+    await waitFor(() => {
+      expect(functionCalls).toContainEqual({
+        name: 'admin-create-user',
+        body: {
+          action: 'reset_password',
+          target_user_id: 'user-other-2',
+          password: 'ResetClean#2026',
+        },
+      });
+    });
+  });
+
+  it('blocks Vietnamese Unikey diacritics when changing password and supports visibility toggle + forgot password on LoginScreen', async () => {
+    const user = userEvent.setup();
+    const { client, updateUserCalls } = createMockSupabase({ adminRole: 'admin' });
+    window.location.hash = '#/settings';
+
+    const { unmount } = render(<App injectedClient={client} />);
+    await screen.findByRole('heading', { name: /Đổi mật khẩu tài khoản/i });
+
+    const newPw = screen.getByLabelText(/^Mật khẩu mới$/i) as HTMLInputElement;
+    const confirmPw = screen.getByLabelText(/Xác nhận mật khẩu mới/i) as HTMLInputElement;
+    expect(newPw.type).toBe('password');
+
+    await user.click(screen.getByRole('button', { name: /Hiện mật khẩu mới/i }));
+    expect(newPw.type).toBe('text');
+
+    await user.type(newPw, 'MậtKhẩu#2026');
+    await user.type(confirmPw, 'MậtKhẩu#2026');
+    await user.click(screen.getByRole('button', { name: /^Đổi mật khẩu$/i }));
+
+    expect(
+      await screen.findByRole('alert'),
+    ).toHaveTextContent(/Phát hiện chữ Tiếng Việt có dấu/i);
+    expect(updateUserCalls).toHaveLength(0);
+
+    unmount();
+
+    // Verify LoginScreen show/hide toggle + forgot password email recovery
+    const unauth = createMockSupabase({ authenticated: false });
+    render(<App injectedClient={unauth.client} />);
+    const emailInput = await screen.findByLabelText(/Email quản trị/i);
+    const loginPwInput = screen.getByLabelText(/^Mật khẩu$/i) as HTMLInputElement;
+    expect(loginPwInput.type).toBe('password');
+
+    await user.click(screen.getByRole('button', { name: /Hiện mật khẩu/i }));
+    expect(loginPwInput.type).toBe('text');
+
+    await user.type(emailInput, 'phuvinhtrannguyen@gmail.com');
+    await user.click(
+      screen.getByRole('button', { name: /Quên mật khẩu\? Gửi link đặt lại qua Email/i }),
+    );
+    expect(await screen.findByText(/Đã gửi link khôi phục mật khẩu tới/i)).toBeInTheDocument();
   });
 });

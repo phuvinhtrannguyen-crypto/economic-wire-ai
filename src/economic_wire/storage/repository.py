@@ -93,11 +93,15 @@ class RepositoryProtocol(Protocol):
 
     def upsert_source_health(self, health_items: list[Any]) -> None: ...
 
-    def get_known_article_keys(self, lookback_hours: int = 48) -> KnownArticleKeys: ...
+    def get_known_article_keys(
+        self, lookback_hours: int = 48, *, now: datetime | None = None
+    ) -> KnownArticleKeys: ...
 
     def upsert_articles(self, articles: list[NormalizedArticle]) -> list[NormalizedArticle]: ...
 
-    def load_recent_clusters(self, lookback_hours: int = 48) -> list[EventCluster]: ...
+    def load_recent_clusters(
+        self, lookback_hours: int = 48, *, now: datetime | None = None
+    ) -> list[EventCluster]: ...
 
     def upsert_cluster(self, cluster: EventCluster) -> EventCluster: ...
 
@@ -696,9 +700,11 @@ class LocalDryRunRepository:
                     row["last_error"] = str(error or "crawl_failed")[:500]
                     row["consecutive_failures"] = int(row.get("consecutive_failures") or 0) + 1
 
-    def get_known_article_keys(self, lookback_hours: int = 48) -> KnownArticleKeys:
+    def get_known_article_keys(
+        self, lookback_hours: int = 48, *, now: datetime | None = None
+    ) -> KnownArticleKeys:
         with self._lock:
-            cutoff = utc_now() - timedelta(hours=lookback_hours)
+            cutoff = (now or utc_now()) - timedelta(hours=lookback_hours)
             keys = KnownArticleKeys()
             for art in self.articles.values():
                 if art.fetched_at >= cutoff:
@@ -732,9 +738,11 @@ class LocalDryRunRepository:
                 saved.append(stored.model_copy(deep=True))
             return saved
 
-    def load_recent_clusters(self, lookback_hours: int = 48) -> list[EventCluster]:
+    def load_recent_clusters(
+        self, lookback_hours: int = 48, *, now: datetime | None = None
+    ) -> list[EventCluster]:
         with self._lock:
-            cutoff = utc_now() - timedelta(hours=lookback_hours)
+            cutoff = (now or utc_now()) - timedelta(hours=lookback_hours)
             return [
                 c.model_copy(deep=True)
                 for c in self.clusters.values()
@@ -1251,8 +1259,10 @@ class SupabaseRepository:
 
             self._client.table("sources").update(cast(Any, patch)).eq("id", src_id).execute()
 
-    def get_known_article_keys(self, lookback_hours: int = 48) -> KnownArticleKeys:
-        cutoff = (utc_now() - timedelta(hours=lookback_hours)).isoformat()
+    def get_known_article_keys(
+        self, lookback_hours: int = 48, *, now: datetime | None = None
+    ) -> KnownArticleKeys:
+        cutoff = ((now or utc_now()) - timedelta(hours=lookback_hours)).isoformat()
         sources_map = self.load_source_states()
         resp = (
             self._client.table("articles")
@@ -1300,8 +1310,10 @@ class SupabaseRepository:
         saved_rows = cast(list[dict[str, Any]], resp.data or [])
         return [_row_to_article(r, source_lookup=sources_map) for r in saved_rows]
 
-    def load_recent_clusters(self, lookback_hours: int = 48) -> list[EventCluster]:
-        cutoff = (utc_now() - timedelta(hours=lookback_hours)).isoformat()
+    def load_recent_clusters(
+        self, lookback_hours: int = 48, *, now: datetime | None = None
+    ) -> list[EventCluster]:
+        cutoff = ((now or utc_now()) - timedelta(hours=lookback_hours)).isoformat()
         sources_map = self.load_source_states()
         events_resp = (
             self._client.table("events")
